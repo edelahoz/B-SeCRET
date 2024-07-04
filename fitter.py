@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Created on Mon Nov  1 12:55:21 2021
-
 @author: elenadelahoz
 """
 
@@ -18,7 +16,7 @@ class Fitter:
                  cov_mat=None, initial_parameters=None, prior_func=None, 
                  indices=None, nside=None, sp="I", **kwargs):
         
-        #print("Add assert methods")
+
         self.signal = signal
         self.freqs = freqs
         self.model_func = model_func
@@ -49,7 +47,6 @@ class Fitter:
         #if fit_par is None: fit_par = np.ones(self.initial_parameters.size, dtype=bool)
         
         theta_fit = self.initial_parameters#[fit_par]
-        # print('this')
         # theta_fixed = np.array([])
         
         fit_clusters = clusters is not None 
@@ -137,11 +134,52 @@ class Fitter:
                     chains.append(chain)
                 else:
                     values[:,i], stds[:,i] = out
+                    
+                    
                 
         
         if fit_clusters and not mpi:
             values = values[:, np.concatenate(clusters)]
             stds = stds[:, np.concatenate(clusters)]
+            
+            
+            
+        if mpi:
+            comm.Barrier()
+            # gather takes elements from each process and gathers them 
+            # to the root process. The elements are ordered by the rank 
+            # of the process from which they were received
+            values = comm.gather(values, root=0)
+            stds = comm.gather(stds, root=0)
+            if return_chains:
+                chains = comm.gather(chains, root=0)
+
+            if clusters is not None:
+                try:
+                    clusters = np.concatenate(clusters)
+                except ValueError:
+                    clusters = np.array([], dtype=np.int)
+                clusters = comm.gather(clusters, root=0)
+            
+            
+            # Return values
+            if rank == 0:
+                
+                values = np.squeeze(np.hstack(values))
+                stds = np.squeeze(np.hstack(stds))
+                if return_chains: 
+                    aggregated_chains = []
+                    for el in chains:
+                        aggregated_chains.extend(el)
+                        
+                    chains = aggregated_chains
+
+
+            else:
+                values, stds = None, None
+                if return_chains: chains = None
+            
+            
         #
         # Return results
         #
@@ -263,23 +301,28 @@ class Fitter:
             start = sum(counts[:rank])
             end = sum(counts[:rank+1]) 
             
-            # continue only with each rank's pixels 
-            signal = np.moveaxis((self.signal[..., self.indices[start:end]]), -1, 0)
+            # continue only with each rank's pixels
+            
+            if self.signal.shape[-1] != self.indices.size:
+                rank_indices = self.indices[start:end]
+            else:
+                rank_indices = np.arange(start, end)
+                
+            signal = np.moveaxis(self.signal[..., rank_indices], -1, 0)
             iter_mcmc = np.arange(signal.shape[0])
             if self.sigma is not None:
                 if len(self.signal.shape) == len(self.sigma.shape):
-                    sigma = (self.sigma[..., self.indices[start:end]])
+                    sigma = (self.sigma[..., rank_indices])
                     uncertainty = np.moveaxis(sigma, -1, 0)
                 elif self.signal.ndim - self.sigma.ndim == 1:
                     uncertainty = np.repeat(self.sigma[..., np.newaxis], len(iter_mcmc), axis=-1)
                     uncertainty = np.moveaxis(uncertainty, -1, 0)
             elif self.cov_mat is not None:
-                uncertainty = np.linalg.inv((self.cov_mat[self.indices[start:end]]))
-
+                uncertainty = np.linalg.inv((self.cov_mat[rank_indices]))
             
-            theta_fit = (theta_fit[:,start:end]).T
+            theta_fit = (theta_fit[:, start:end]).T
             if iter_fixed_theta is not None: 
-                iter_fixed_theta = (iter_fixed_theta[:,start:end]).T
+                iter_fixed_theta = (iter_fixed_theta[:, start:end]).T
             else:
                 iter_fixed_theta = np.array([None for _ in range(end - start)])
         
@@ -308,7 +351,7 @@ class Fitter:
                 uncertainty = [[invs_cm[idx] for idx in clusters_idx] for clusters_idx in clusters]
             else:
                 raise ValueError("Either sigma or invs cm must be given as input")
-            #print('Check this line')
+                
             if not np.log2(np.sqrt(self.indices.size / 12)).is_integer():
                 raise NotImplementedError("Implementear caso indices no tood el mapa")
             else:
@@ -317,7 +360,7 @@ class Fitter:
                 for cluster_idx in clusters:
                     iter_mcmc.append(self.indices[cluster_idx])
                     signal.append(self.signal[..., cluster_idx])
-                    #print("Warning: must implement case where theta_fit is not the median, probably need to move it out of the function")
+
                     theta_fit.append(np.median(theta[...,cluster_idx], axis=-1))
                     if iter_fixed_theta is not None: 
                         dist_iter_fixed_theta.append(iter_fixed_theta[...,cluster_idx])
