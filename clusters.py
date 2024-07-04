@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Created on Mon Apr  8 13:17:45 2019
-
-@author: Elena
+@author: elenadelahoz
 """
 
 import numpy as np
