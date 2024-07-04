@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Created on Mon Nov 29 17:01:58 2021
-
 @author: elenadelahoz
 """
 
