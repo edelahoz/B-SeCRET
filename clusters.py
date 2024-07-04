@@ -52,7 +52,6 @@ def get_equivalent_pixels(pix, nside_in, nside_out, in_nest=False,
 
 if __name__ == "__main__":
     example = True
-    ex_clusters = False
     
     if example:
         ind_pix = 0
@@ -73,15 +72,5 @@ if __name__ == "__main__":
         map_out[pix] = 1
         hp.mollview(map_out, nest=False)  
         
-    if ex_clusters:
-        from fit_iterative import get_mask_pixels
-        
-        nside = 64
-        nside_res = 8
-        mask_pixels = get_mask_pixels(nside)
-        clusters = []
-        for idx in range(12 * nside_res ** 2):
-            pix_cluster = np.intersect1d(get_equivalent_pixels(idx, nside_res, nside, in_nest=False, out_nest=False), mask_pixels)
-            if pix_cluster.size > 0: clusters.append(pix_cluster)
-        
+
         
