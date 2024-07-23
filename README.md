@@ -21,5 +21,4 @@ Alternatively, you can install the module in editable mode for development purpo
 pip install -e .
 ```
 
-This way, any changes you make to the code will immediately take effect without needing to reinstall the module.
 
