@@ -8,7 +8,6 @@ import sys
 import numpy as np
 import scipy.constants as cte
 from functools import wraps
-from numba import jit
 import pysm3.units as u
 
 def broadcast_unit_conv(f):
@@ -112,7 +111,6 @@ def include_bandpass_unit_correction(d_bandpass):
 # Bandpass correction
 # =============================================================================
 
-@jit
 def trapz(x, y):
     return 0.5 * ((x[1:] - x[:-1]) * (y[1:] + y[:-1])).sum()
 
