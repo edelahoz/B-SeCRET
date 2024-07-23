@@ -23,7 +23,9 @@ setup(
         'emcee',
         'scipy',
         'corner',
-        'healpy',
+        'healpy==1.16',
         'astropy',
+	'pandas',
+	'pysm3',
     ],
 )
