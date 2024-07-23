@@ -16,9 +16,12 @@ def plot_chain(chain, theta, n_discard=None, parnames=None, start=0,
     
     n_walkers, n_runs, ndim = chain.shape
 
-    
-    plt.style.use('seaborn-paper')
-    
+
+    try:
+        plt.style.use('seaborn-v0_8-paper')
+    except OSError:
+        plt.style.use('default')
+        
     if ndim >= 8:
         ncols = 2
         nrows = int(np.ceil(ndim / ncols))
