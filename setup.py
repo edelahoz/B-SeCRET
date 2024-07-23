@@ -11,7 +11,6 @@ from setuptools import setup, find_packages
 setup(
     name='B-SeCRET',
     version='0.1',
-    packages=['B-SeCRET'],
     package_dir={'':'src'},
     packages=find_packages('src'),
     description="A Python package to run a parametric component separation", 
