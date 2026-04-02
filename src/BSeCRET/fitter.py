@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-@author: elenadelahoz
-"""
-
 import warnings
 import numpy as np
 
@@ -28,8 +22,6 @@ class Fitter:
         self.nside = nside
         self.kwargs = kwargs
         self.sp = sp
-        
-
 
 
 
@@ -43,6 +35,10 @@ class Fitter:
         with B-SeCRET.
     
         """
+
+        assert n_runs is not None, "n_runs must be specified"
+        assert n_walkers is not None, "n_walkers must be specified"
+        assert n_walkers % 2 == 0, "n_walkers needs to be even integer" 
         
         #if fit_par is None: fit_par = np.ones(self.initial_parameters.size, dtype=bool)
         
@@ -164,7 +160,6 @@ class Fitter:
             
             # Return values
             if rank == 0:
-                
                 values = np.squeeze(np.hstack(values))
                 stds = np.squeeze(np.hstack(stds))
                 if return_chains: 
