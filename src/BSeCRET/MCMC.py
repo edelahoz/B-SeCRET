@@ -159,8 +159,10 @@ def run_mcmc(idx, theta_fit, iter_fixed_theta,# fit_par,
                 z = np.amax(np.abs((mean_walkers - mu ) / sigma), axis=1)
                 idx_walkers = np.where(z < 5)[0]
                 samples = sampler.chain[idx_walkers, n_discard:,:].reshape((-1, ndim))
-            except ValueError:
-                print(f'Value error while computing log posterior (idx = {idx}).')                                                         
+            except ValueError as err:
+                print(f'Value error while computing log posterior (idx = {idx}). Continue with nan')   
+                print(err)
+                                                      
                 samples = np.empty((n_walkers*(n_runs-n_discard), ndim,))                                                               
                 samples[:] = np.nan 
     except Exception as err:
