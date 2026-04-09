@@ -1,7 +1,9 @@
+import sys
 import warnings
 import numpy as np
 
 from .MCMC import run_mcmc
+from tqdm.contrib import tzip
 
 
 class Fitter:
@@ -28,7 +30,7 @@ class Fitter:
     def fit_parameters(self, n_runs=None, n_discard=0, iter_fixed_theta=None,
                        n_walkers=None, n_cores=None,  mpi=False, rank=None, 
                        clusters=None, size=None, comm=None, 
-                       time_mcmc=False, show_progress=False, 
+                       time_mcmc=False, show_progress=False, show_global_progress=False, 
                        emcee_par=False, return_chains=False, **kwargs):
         """
         Function that performs pixel or cluster component separation analysis 
@@ -107,7 +109,12 @@ class Fitter:
     
         # mpi and serial
         else:
-            for sig, par_fit, par_fixed, err, i in zip(signal, theta_fit, iter_fixed_theta, uncertainty, iter_mcmc): 
+            
+            hide_bar = (not show_global_progress) or (mpi and rank != 0)
+            for sig, par_fit, par_fixed, err, i in tzip(
+                signal, theta_fit, iter_fixed_theta, uncertainty, iter_mcmc,
+                disable=hide_bar, 
+                file=sys.stdout  ): 
             #for sig, par_fit, err, i in zip(signal, theta_fit, uncertainty, iter_mcmc): 
                 out = run_mcmc(i, par_fit, par_fixed, #fit_par,
                                                   self.freqs, sig, err, 
