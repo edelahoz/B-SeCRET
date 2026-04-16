@@ -237,10 +237,6 @@ class Fitter:
             
             if N_clus < size: 
                 clusters = [clusters[rank]] if rank < N_clus else []
-                
-                warning_message = f"The number of available processors ({size}) is larger than the number of clusters ({N_clus})."
-                warnings.warn(warning_message)
-                
             else:
 
                 # determine the size of each sub-task
@@ -263,10 +259,10 @@ class Fitter:
                 else:
                     iter_mcmc.append(np.arange(len(cluster_idx))) 
              
-            try:
+            if iter_mcmc:
                 num_idx = np.concatenate(iter_mcmc).size  
-            except ValueError as err:
-                raise err("Unable to split clusters")
+            else:
+                num_idx = 0
                 
             
             values = np.zeros((theta_fit.shape[0], num_idx)) # Npar x Nclus
@@ -292,6 +288,12 @@ class Fitter:
                     iter_fixed_theta = [iter_fixed_theta[...,cluster_idx] for cluster_idx in clusters]
                 else:
                     iter_fixed_theta = [None for _ in clusters]
+            else:
+                # --- Define empty arrays/lists for ranks with NO clusters ---
+                uncertainty = []
+                signal = []
+                theta_fit = []
+                iter_fixed_theta = []
 
             
         else:
