@@ -122,7 +122,7 @@ def write_out_maps(path, values, stds=None, parnames=None, extension='',
                 maps[:, cluster_idx] = values[:, iter_mcmc]
                 if stds is not None: std_maps[:, cluster_idx] = stds[:, iter_mcmc]
                 
-        elif (indices is not None) and indices.size < 12 * nside ** 2:
+        elif (indices is not None) and indices.size <= 12 * nside ** 2:
             maps = np.zeros((values.shape[0], 12 * nside ** 2))
             maps[:, indices] = values
             if stds is not None:
