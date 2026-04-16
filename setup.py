@@ -25,7 +25,8 @@ setup(
         'corner',
         'healpy',
         'astropy',
-	'pandas',
-	'pysm3',
+        'tqdm',
+	    'pandas',
+	    'pysm3',
     ],
 )
