@@ -20,7 +20,7 @@ class Fitter:
         self.sigma = sigma
         self.cov_mat = cov_mat
         self.prior_func = prior_func
-        self.indices = indices if indices is not None else 12 * nside ** 2
+        self.indices = indices if indices is not None else np.arange(12 * nside ** 2)
         self.nside = nside
         self.kwargs = kwargs
         self.sp = sp
@@ -109,7 +109,6 @@ class Fitter:
     
         # mpi and serial
         else:
-            
             hide_bar = (not show_global_progress) or (mpi and rank != 0)
             for sig, par_fit, par_fixed, err, i in tzip(
                 signal, theta_fit, iter_fixed_theta, uncertainty, iter_mcmc,
