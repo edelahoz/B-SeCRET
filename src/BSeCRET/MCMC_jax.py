@@ -251,81 +251,104 @@ def run_mcmc_pixels(
     y_all       = jnp.asarray(y_all,       dtype=jnp.float64)
     x           = jnp.asarray(x,           dtype=jnp.float64)
 
-    use_full_cov = inv_cov_all is not None
+    use_full_cov   = inv_cov_all is not None
+    use_cond       = cond_theta_all is not None
+    n_pixels       = theta_inits.shape[0]
+
     if use_full_cov:
         inv_cov_all = jnp.asarray(inv_cov_all, dtype=jnp.float64)
-        err_all = jnp.ones((y_all.shape[0], x.shape[0]))  # placeholder, not used
+        err_all     = jnp.ones((n_pixels, x.shape[0]))  # unused placeholder
     else:
         err_all = jnp.asarray(err_all, dtype=jnp.float64)
 
-    n_pixels = theta_inits.shape[0]
+    if use_cond:
+        cond_theta_all = jnp.asarray(cond_theta_all, dtype=jnp.float64)
 
     # ------------------------------------------------------------------
     # Phase 1: warmup on pixel 0 to find step size + mass matrix
     # ------------------------------------------------------------------
     key, warmup_key = jax.random.split(key)
 
-    if use_full_cov:
-        ref_log_post = partial(
-            log_posterior_full_cov_jax,
-            x=x, y=y_all[0], inv_cov=inv_cov_all[0],
-            model_fn=model_fn, prior_fn=prior_fn,
-        )
+    if use_cond:
+        def ref_log_post(theta):
+            return log_posterior_jax(
+                theta, x, y_all[0], err_all[0],
+                lambda nu, t: model_fn(nu, t, cond_theta_all[0]),
+                prior_fn,
+            )
+    elif use_full_cov:
+        def ref_log_post(theta):
+            return log_posterior_full_cov_jax(
+                theta, x, y_all[0], inv_cov_all[0], model_fn, prior_fn
+            )
     else:
-        ref_log_post = partial(
-            log_posterior_jax,
-            x=x, y=y_all[0], err=err_all[0],
-            model_fn=model_fn, prior_fn=prior_fn,
-        )
+        def ref_log_post(theta):
+            return log_posterior_jax(theta, x, y_all[0], err_all[0], model_fn, prior_fn)
 
     warmup = blackjax.window_adaptation(blackjax.nuts, ref_log_post)
-    (_, adapted_params), _ = warmup.run(
-        warmup_key, theta_inits[0], n_warmup
-    )
+    (_, adapted_params), _ = warmup.run(warmup_key, theta_inits[0], n_warmup)
     step_size = adapted_params["step_size"]
     inv_mass  = adapted_params["inverse_mass_matrix"]
 
     # ------------------------------------------------------------------
     # Phase 2: vmapped NUTS sampling across all pixels
     # ------------------------------------------------------------------
-    if use_full_cov:
-        def sample_one_pixel(rng_key, theta_init, y, inv_cov):
+    pixel_keys = jax.random.split(key, n_pixels)
+
+    if use_cond:
+        def sample_pixel(rng_key, theta_init, y, err, cond):
+            def log_post(theta):
+                return log_posterior_jax(
+                    theta, x, y, err,
+                    lambda nu, t: model_fn(nu, t, cond),
+                    prior_fn,
+                )
+            nuts  = blackjax.nuts(log_post, step_size=step_size, inverse_mass_matrix=inv_mass)
+            state = nuts.init(theta_init)
+
+            def one_step(s, sk):
+                s, _ = nuts.step(sk, s)
+                return s, s.position
+
+            skeys = jax.random.split(rng_key, n_samples)
+            _, samples = jax.lax.scan(one_step, state, skeys)
+            return samples
+
+        all_samples = jax.vmap(sample_pixel)(
+            pixel_keys, theta_inits, y_all, err_all, cond_theta_all
+        )
+    elif use_full_cov:
+        def sample_pixel(rng_key, theta_init, y, inv_cov):
             def log_post(theta):
                 return log_posterior_full_cov_jax(theta, x, y, inv_cov, model_fn, prior_fn)
-
             nuts  = blackjax.nuts(log_post, step_size=step_size, inverse_mass_matrix=inv_mass)
             state = nuts.init(theta_init)
 
-            def one_step(state, sample_key):
-                state, _ = nuts.step(sample_key, state)
-                return state, state.position
+            def one_step(s, sk):
+                s, _ = nuts.step(sk, s)
+                return s, s.position
 
-            sample_keys = jax.random.split(rng_key, n_samples)
-            _, samples  = jax.lax.scan(one_step, state, sample_keys)
+            skeys = jax.random.split(rng_key, n_samples)
+            _, samples = jax.lax.scan(one_step, state, skeys)
             return samples
 
-        pixel_keys  = jax.random.split(key, n_pixels)
-        all_samples = jax.vmap(sample_one_pixel)(
-            pixel_keys, theta_inits, y_all, inv_cov_all
-        )
+        all_samples = jax.vmap(sample_pixel)(pixel_keys, theta_inits, y_all, inv_cov_all)
     else:
-        def sample_one_pixel(rng_key, theta_init, y, err):
+        def sample_pixel(rng_key, theta_init, y, err):
             def log_post(theta):
                 return log_posterior_jax(theta, x, y, err, model_fn, prior_fn)
-
             nuts  = blackjax.nuts(log_post, step_size=step_size, inverse_mass_matrix=inv_mass)
             state = nuts.init(theta_init)
 
-            def one_step(state, sample_key):
-                state, _ = nuts.step(sample_key, state)
-                return state, state.position
+            def one_step(s, sk):
+                s, _ = nuts.step(sk, s)
+                return s, s.position
 
-            sample_keys = jax.random.split(rng_key, n_samples)
-            _, samples  = jax.lax.scan(one_step, state, sample_keys)
+            skeys = jax.random.split(rng_key, n_samples)
+            _, samples = jax.lax.scan(one_step, state, skeys)
             return samples
 
-        pixel_keys  = jax.random.split(key, n_pixels)
-        all_samples = jax.vmap(sample_one_pixel)(pixel_keys, theta_inits, y_all, err_all)
+        all_samples = jax.vmap(sample_pixel)(pixel_keys, theta_inits, y_all, err_all)
 
     # all_samples: (n_pixels, n_samples, n_params)
     params     = jnp.median(all_samples, axis=1)

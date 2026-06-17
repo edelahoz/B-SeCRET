@@ -85,7 +85,7 @@ class FitterGPU:
 
     def fit_parameters(self, n_warmup=500, n_samples=1000,
                        fit_par=None, return_chains=False,
-                       clusters=None, **_kwargs):
+                       clusters=None, cond_theta=None, **_kwargs):
         """
         Fit sky model parameters for all pixels simultaneously on GPU.
 
@@ -120,7 +120,7 @@ class FitterGPU:
 
         if clusters is not None:
             return self._fit_clusters(clusters, n_warmup, n_samples,
-                                      fit_par, return_chains)
+                                      fit_par, return_chains, cond_theta)
 
         freqs = jnp.asarray(self.freqs, dtype=jnp.float64)
         n_pix = self.indices.size
@@ -135,6 +135,18 @@ class FitterGPU:
         # ---- initial parameters: (n_params, n_pixels) or (n_params,) ---
         theta0_all = self._prepare_theta0(n_pix, fit_par)
 
+        # ---- per-pixel conditional (fixed) parameters -------------------
+        # cond_theta shape: (n_fixed, n_pixels) → (n_pix, n_fixed)
+        cond_all = None
+        if cond_theta is not None:
+            ct = np.asarray(cond_theta)
+            if ct.ndim == 1:
+                cond_all = jnp.tile(jnp.asarray(ct, dtype=jnp.float64), (n_pix, 1))
+            else:
+                cond_all = jnp.asarray(
+                    np.moveaxis(ct[..., self.indices], -1, 0), dtype=jnp.float64
+                )
+
         # ---- run vmapped NUTS on GPU ------------------------------------
         self._key, sample_key = jax.random.split(self._key)
         params_jax, std_jax, chains_jax = run_mcmc_pixels(
@@ -144,6 +156,7 @@ class FitterGPU:
             n_warmup=n_warmup,
             n_samples=n_samples,
             inv_cov_all=inv_cov,
+            cond_theta_all=cond_all,
         )
 
         params = np.array(params_jax).T   # (n_params, n_pix)
@@ -160,7 +173,8 @@ class FitterGPU:
     # cluster fitting
     # ------------------------------------------------------------------
 
-    def _fit_clusters(self, clusters, n_warmup, n_samples, fit_par, return_chains):
+    def _fit_clusters(self, clusters, n_warmup, n_samples, fit_par,
+                      return_chains, cond_theta=None):
         """Run MCMC once per cluster using cluster-median signal/theta."""
         freqs = jnp.asarray(self.freqs, dtype=jnp.float64)
 
@@ -216,6 +230,18 @@ class FitterGPU:
             err_all     = jnp.asarray(np.stack(cluster_errs), dtype=jnp.float64)
             inv_cov_all = None
 
+        # per-cluster conditional (fixed) parameters
+        cond_all = None
+        if cond_theta is not None:
+            ct = np.asarray(cond_theta)
+            cluster_cond = []
+            for cidx in clusters:
+                if ct.ndim == 1:
+                    cluster_cond.append(ct)
+                else:
+                    cluster_cond.append(np.median(ct[..., cidx], axis=-1))
+            cond_all = jnp.asarray(np.stack(cluster_cond), dtype=jnp.float64)
+
         self._key, sample_key = jax.random.split(self._key)
         params_jax, std_jax, chains_jax = run_mcmc_pixels(
             sample_key, theta0_all, freqs, y_all, err_all,
@@ -224,6 +250,7 @@ class FitterGPU:
             n_warmup=n_warmup,
             n_samples=n_samples,
             inv_cov_all=inv_cov_all,
+            cond_theta_all=cond_all,
         )
 
         params = np.array(params_jax).T   # (n_params, n_clus)

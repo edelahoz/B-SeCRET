@@ -122,35 +122,63 @@ class ModelJAX:
         fixed_pars  = self.fixed_pars
 
         if fit_par is not None:
-            fit_par_arr  = np.asarray(fit_par, dtype=bool)
-            fixed_theta  = np.asarray(fixed_theta, dtype=float)
-            fit_indices  = np.where(fit_par_arr)[0]
-            fix_indices  = np.where(~fit_par_arr)[0]
-            fixed_vals   = jnp.array(fixed_theta[fix_indices])
-            n_full       = len(fit_par_arr)
+            fit_par_arr = np.asarray(fit_par, dtype=bool)
+            fit_indices = np.where(fit_par_arr)[0]
+            fix_indices = np.where(~fit_par_arr)[0]
+            n_full      = len(fit_par_arr)
 
-            def _assemble(theta_fit):
-                full = jnp.zeros(n_full, dtype=theta_fit.dtype)
-                full = full.at[fit_indices].set(theta_fit)
-                full = full.at[fix_indices].set(fixed_vals)
-                return full
+            if fixed_theta is not None:
+                # Static fixed values — baked into the closure (original behaviour).
+                fixed_vals = jnp.array(
+                    np.asarray(fixed_theta, dtype=float)[fix_indices]
+                )
 
-            def model_fn(nu, theta_fit):
-                theta    = _assemble(theta_fit)
-                emission = jnp.zeros_like(nu)
-                for comp, comp_model in comp_models.items():
-                    params   = [theta[i] for i in idx_par[comp]]
-                    emission = emission + comp_model(nu, *params,
-                                                     **fixed_pars.get(comp, {}))
-                return emission
+                def _assemble_static(theta_fit):
+                    full = jnp.zeros(n_full, dtype=theta_fit.dtype)
+                    full = full.at[fit_indices].set(theta_fit)
+                    full = full.at[fix_indices].set(fixed_vals)
+                    return full
+
+                def model_fn(nu, theta_fit):
+                    theta    = _assemble_static(theta_fit)
+                    emission = jnp.zeros_like(nu)
+                    for comp, comp_model in comp_models.items():
+                        params   = [theta[i] for i in idx_par[comp]]
+                        emission = emission + comp_model(
+                            nu, *params, **fixed_pars.get(comp, {})
+                        )
+                    return emission
+
+            else:
+                # Deferred / per-pixel fixed values.
+                # Returns model_fn(nu, theta_fit, cond_theta) where cond_theta
+                # is the (n_fixed,) vector of fixed-parameter values for this
+                # pixel.  Pass cond_theta_all=(n_pixels, n_fixed) to FitterGPU
+                # and run_mcmc_pixels to use this mode.
+                def _assemble_dynamic(theta_fit, cond_theta):
+                    full = jnp.zeros(n_full, dtype=theta_fit.dtype)
+                    full = full.at[fit_indices].set(theta_fit)
+                    full = full.at[fix_indices].set(cond_theta)
+                    return full
+
+                def model_fn(nu, theta_fit, cond_theta=None):
+                    theta    = _assemble_dynamic(theta_fit, cond_theta)
+                    emission = jnp.zeros_like(nu)
+                    for comp, comp_model in comp_models.items():
+                        params   = [theta[i] for i in idx_par[comp]]
+                        emission = emission + comp_model(
+                            nu, *params, **fixed_pars.get(comp, {})
+                        )
+                    return emission
 
         else:
-            def model_fn(nu, theta_fit):
+            def model_fn(nu, theta_fit, cond_theta=None):  # noqa: ARG001
                 emission = jnp.zeros_like(nu)
                 for comp, comp_model in comp_models.items():
                     params   = [theta_fit[i] for i in idx_par[comp]]
-                    emission = emission + comp_model(nu, *params,
-                                                     **fixed_pars.get(comp, {}))
+                    emission = emission + comp_model(
+                        nu, *params, **fixed_pars.get(comp, {})
+                    )
                 return emission
 
         return model_fn
