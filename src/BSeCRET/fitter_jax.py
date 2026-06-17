@@ -84,7 +84,8 @@ class FitterGPU:
     # ------------------------------------------------------------------
 
     def fit_parameters(self, n_warmup=500, n_samples=1000,
-                       fit_par=None, return_chains=False, **_kwargs):
+                       fit_par=None, return_chains=False,
+                       clusters=None, **_kwargs):
         """
         Fit sky model parameters for all pixels simultaneously on GPU.
 
@@ -100,6 +101,11 @@ class FitterGPU:
             consistent with how model_func and prior_func were built.
         return_chains : bool
             If True, also return the full sample chains.
+        clusters : list of array-like, optional
+            Each element is an array of pixel indices belonging to one cluster.
+            When provided, the MCMC runs once per cluster using the median
+            signal/theta across cluster pixels, and the result is broadcast
+            back to every pixel in the cluster.
 
         Returns
         -------
@@ -107,37 +113,27 @@ class FitterGPU:
             Posterior median per pixel — same shape as Fitter.fit_parameters().
         stds : ndarray, shape (n_params, n_pixels)
             Posterior standard deviation per pixel.
-        chains : ndarray, shape (n_pixels, n_samples, n_params)  [only if return_chains]
+        chains : ndarray, shape (n_units, n_samples, n_params)  [only if return_chains]
+            n_units = n_clusters if clusters given, else n_pixels.
         """
         assert self.signal is not None, "signal must be set before calling fit_parameters"
 
-        freqs  = jnp.asarray(self.freqs, dtype=jnp.float64)
-        n_pix  = self.indices.size
+        if clusters is not None:
+            return self._fit_clusters(clusters, n_warmup, n_samples,
+                                      fit_par, return_chains)
 
-        # ---- signal: (n_freqs, n_pixels) → (n_pixels, n_freqs) --------
-        signal: np.ndarray = np.asarray(self.signal)
-        if signal.shape[-1] != n_pix:
-            sig = signal[..., self.indices]
-        else:
-            sig = signal
-        y = jnp.asarray(np.moveaxis(sig, -1, 0), dtype=jnp.float64)  # (n_pix, n_freqs)
+        freqs = jnp.asarray(self.freqs, dtype=jnp.float64)
+        n_pix = self.indices.size
 
-        # ---- noise: (n_freqs,) or (n_freqs, n_pixels) → (n_pix, n_freqs) ----
-        err = self._prepare_err(n_pix)
+        # ---- signal: (..., n_pixels) → (n_pix, n_freqs) ----------------
+        sig = self._extract_signal(n_pix)
+        y   = jnp.asarray(np.moveaxis(sig, -1, 0), dtype=jnp.float64)
 
-        # ---- initial parameters: (n_params, n_pixels) or (n_params,) --------
-        theta0 = self.initial_parameters
-        if theta0.ndim == 1:
-            theta0_all = jnp.tile(jnp.asarray(theta0, dtype=jnp.float64), (n_pix, 1))
-        else:
-            theta0_all = jnp.asarray(
-                np.moveaxis(theta0[..., self.indices], -1, 0), dtype=jnp.float64
-            )
+        # ---- noise ------------------------------------------------------
+        err, inv_cov = self._prepare_noise(n_pix)
 
-        # subset to free parameters if fit_par given
-        if fit_par is not None:
-            fit_par_arr  = np.asarray(fit_par, dtype=bool)
-            theta0_all   = theta0_all[:, fit_par_arr]
+        # ---- initial parameters: (n_params, n_pixels) or (n_params,) ---
+        theta0_all = self._prepare_theta0(n_pix, fit_par)
 
         # ---- run vmapped NUTS on GPU ------------------------------------
         self._key, sample_key = jax.random.split(self._key)
@@ -147,22 +143,102 @@ class FitterGPU:
             prior_fn=self.prior_func,
             n_warmup=n_warmup,
             n_samples=n_samples,
+            inv_cov_all=inv_cov,
         )
 
-        # ---- convert back to numpy in Fitter's output shape -------------
-        # run_mcmc_pixels → (n_pix, n_params); Fitter → (n_params, n_pix)
-        params = np.array(params_jax).T    # (n_params, n_pix)
-        stds   = np.array(std_jax).T       # (n_params, n_pix)
-        chains = np.array(chains_jax)      # (n_pix, n_samples, n_params)
+        params = np.array(params_jax).T   # (n_params, n_pix)
+        stds   = np.array(std_jax).T
+        chains = np.array(chains_jax)     # (n_pix, n_samples, n_params)
 
-        # ---- place results into full-map arrays --------------------------
+        values_full, stds_full = self._scatter_results(params, stds, n_pix)
+
+        if return_chains:
+            return values_full, stds_full, chains
+        return values_full, stds_full
+
+    # ------------------------------------------------------------------
+    # cluster fitting
+    # ------------------------------------------------------------------
+
+    def _fit_clusters(self, clusters, n_warmup, n_samples, fit_par, return_chains):
+        """Run MCMC once per cluster using cluster-median signal/theta."""
+        freqs = jnp.asarray(self.freqs, dtype=jnp.float64)
+
+        cluster_signals = []
+        cluster_theta0  = []
+        cluster_errs    = []
+        cluster_invcovs = []
+
+        theta0 = self.initial_parameters
+
+        for cidx in clusters:
+            cidx = np.asarray(cidx)
+            # cluster signal: median across cluster pixels → (n_freqs,)
+            sig_c = np.median(self.signal[..., cidx], axis=-1)
+            cluster_signals.append(sig_c)
+
+            # cluster theta0: median across cluster pixels → (n_params,)
+            if theta0.ndim == 1:
+                cluster_theta0.append(theta0)
+            else:
+                cluster_theta0.append(np.median(theta0[..., cidx], axis=-1))
+
+            # cluster noise: median across cluster pixels
+            if self.sigma is not None:
+                s = np.asarray(self.sigma)
+                if s.ndim == 1:
+                    cluster_errs.append(s)
+                else:
+                    cluster_errs.append(np.median(s[..., cidx], axis=-1))
+                cluster_invcovs.append(None)
+            elif self.cov_mat is not None:
+                # average inverse covariance across cluster pixels
+                cluster_errs.append(None)
+                cluster_invcovs.append(
+                    np.mean(np.linalg.inv(self.cov_mat[cidx]), axis=0)
+                )
+            else:
+                raise ValueError("Either sigma or cov_mat must be provided.")
+
+        n_clus        = len(clusters)
+        y_all         = jnp.asarray(np.stack(cluster_signals), dtype=jnp.float64)
+        theta0_all    = jnp.asarray(np.stack(cluster_theta0),  dtype=jnp.float64)
+
+        if fit_par is not None:
+            fp = np.asarray(fit_par, dtype=bool)
+            theta0_all = theta0_all[:, fp]
+
+        use_full_cov = cluster_invcovs[0] is not None
+        if use_full_cov:
+            inv_cov_all = jnp.asarray(np.stack(cluster_invcovs), dtype=jnp.float64)
+            err_all     = None
+        else:
+            err_all     = jnp.asarray(np.stack(cluster_errs), dtype=jnp.float64)
+            inv_cov_all = None
+
+        self._key, sample_key = jax.random.split(self._key)
+        params_jax, std_jax, chains_jax = run_mcmc_pixels(
+            sample_key, theta0_all, freqs, y_all, err_all,
+            model_fn=self.model_func,
+            prior_fn=self.prior_func,
+            n_warmup=n_warmup,
+            n_samples=n_samples,
+            inv_cov_all=inv_cov_all,
+        )
+
+        params = np.array(params_jax).T   # (n_params, n_clus)
+        stds   = np.array(std_jax).T
+        chains = np.array(chains_jax)     # (n_clus, n_samples, n_params)
+
+        # broadcast cluster results back to every pixel in each cluster
         n_params  = params.shape[0]
-        map_size  = 12 * self.nside ** 2 if self.nside is not None else n_pix
+        map_size  = 12 * self.nside ** 2 if self.nside is not None else self.indices.size
         values_full = np.full((n_params, map_size), np.nan)
         stds_full   = np.full_like(values_full, np.nan)
 
-        values_full[:, self.indices] = params
-        stds_full[:, self.indices]   = stds
+        for c, cidx in enumerate(clusters):
+            values_full[:, cidx] = params[:, c : c + 1]
+            stds_full[:, cidx]   = stds[:, c : c + 1]
 
         if return_chains:
             return values_full, stds_full, chains
@@ -172,18 +248,43 @@ class FitterGPU:
     # internal helpers
     # ------------------------------------------------------------------
 
-    def _prepare_err(self, n_pix: int) -> jnp.ndarray:
-        """Convert sigma/cov_mat to a (n_pix, n_freqs) JAX array."""
+    def _extract_signal(self, n_pix: int) -> np.ndarray:
+        """Return signal array with pixels indexed by self.indices."""
+        sig = np.asarray(self.signal)
+        if sig.shape[-1] != n_pix:
+            return sig[..., self.indices]
+        return sig
+
+    def _prepare_theta0(self, n_pix: int, fit_par) -> jnp.ndarray:
+        """Build (n_pix, n_params) initial parameter array."""
+        theta0 = self.initial_parameters
+        if theta0.ndim == 1:
+            t = jnp.tile(jnp.asarray(theta0, dtype=jnp.float64), (n_pix, 1))
+        else:
+            t = jnp.asarray(
+                np.moveaxis(theta0[..., self.indices], -1, 0), dtype=jnp.float64
+            )
+        if fit_par is not None:
+            t = t[:, np.asarray(fit_par, dtype=bool)]
+        return t
+
+    def _prepare_noise(self, n_pix: int):
+        """
+        Return (err, inv_cov) for the requested pixels.
+
+        Exactly one of err / inv_cov is not None.
+        err     : (n_pix, n_freqs)  — diagonal noise std-devs
+        inv_cov : (n_pix, n_freqs, n_freqs) — inverse covariance matrices
+        """
         n_freqs = self.freqs.size
 
         if self.sigma is not None:
             s = np.asarray(self.sigma)
             if s.ndim == 1:
-                # (n_freqs,) → broadcast to all pixels
                 err = np.broadcast_to(s[np.newaxis], (n_pix, n_freqs)).copy()
             elif s.ndim == 2:
                 if s.shape == (n_freqs, n_pix):
-                    err = np.moveaxis(s, -1, 0)        # → (n_pix, n_freqs)
+                    err = np.moveaxis(s, -1, 0)
                 elif s.shape[1] == 1:
                     err = np.broadcast_to(
                         np.moveaxis(s, -1, 0), (n_pix, n_freqs)
@@ -192,13 +293,23 @@ class FitterGPU:
                     err = np.moveaxis(s[..., self.indices], -1, 0)
             else:
                 err = np.moveaxis(s[..., self.indices], -1, 0)
-        elif self.cov_mat is not None:
-            raise NotImplementedError(
-                "Full covariance matrix likelihood not yet supported in the GPU "
-                "path.  Pass sigma (diagonal noise) instead, or contribute the "
-                "jnp.einsum-based likelihood to MCMC_jax.py."
-            )
-        else:
-            raise ValueError("Either sigma or cov_mat must be provided.")
+            return jnp.asarray(err, dtype=jnp.float64), None
 
-        return jnp.asarray(err, dtype=jnp.float64)
+        if self.cov_mat is not None:
+            cov = np.asarray(self.cov_mat)
+            # cov shape: (n_pixels_full, n_freqs, n_freqs)
+            inv_cov = np.linalg.inv(cov[self.indices])   # (n_pix, n_freqs, n_freqs)
+            return None, jnp.asarray(inv_cov, dtype=jnp.float64)
+
+        raise ValueError("Either sigma or cov_mat must be provided.")
+
+    def _scatter_results(self, params: np.ndarray, stds: np.ndarray,
+                         n_pix: int):
+        """Place per-pixel results into a full HEALPix map array."""
+        n_params  = params.shape[0]
+        map_size  = 12 * self.nside ** 2 if self.nside is not None else n_pix
+        values_full = np.full((n_params, map_size), np.nan)
+        stds_full   = np.full_like(values_full, np.nan)
+        values_full[:, self.indices] = params
+        stds_full[:, self.indices]   = stds
+        return values_full, stds_full

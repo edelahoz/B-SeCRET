@@ -149,17 +149,44 @@ def log_likelihood_jax(theta, x, y, err, model_fn):
     theta : (n_params,)
     x : (n_freqs,) — frequencies
     y : (n_freqs,) — observed signal for one pixel
-    err : (n_freqs,) — noise for one pixel
+    err : (n_freqs,) — noise std-devs for one pixel
     model_fn : callable(x, theta) -> (n_freqs,)
     """
     emission = model_fn(x, theta)
     return -0.5 * jnp.sum(((y - emission) / err) ** 2)
 
 
+def log_likelihood_full_cov_jax(theta, x, y, inv_cov, model_fn):
+    """
+    Full-covariance Gaussian log-likelihood.
+
+    Parameters
+    ----------
+    theta   : (n_params,)
+    x       : (n_freqs,)
+    y       : (n_freqs,) — observed signal for one pixel
+    inv_cov : (n_freqs, n_freqs) — inverse noise covariance for one pixel
+    model_fn : callable(x, theta) -> (n_freqs,)
+    """
+    residual = y - model_fn(x, theta)
+    return -0.5 * jnp.einsum('i,ij,j->', residual, inv_cov, residual)
+
+
 def log_posterior_jax(theta, x, y, err, model_fn, prior_fn):
-    """Log posterior = log prior + log likelihood (returns -inf if prior is -inf)."""
+    """
+    Log posterior for diagonal-covariance noise.
+
+    Returns -inf whenever the prior is -inf (hard constraint violated).
+    """
     lp = prior_fn(theta)
     ll = log_likelihood_jax(theta, x, y, err, model_fn)
+    return jnp.where(jnp.isfinite(lp), lp + ll, -jnp.inf)
+
+
+def log_posterior_full_cov_jax(theta, x, y, inv_cov, model_fn, prior_fn):
+    """Log posterior for full-covariance noise."""
+    lp = prior_fn(theta)
+    ll = log_likelihood_full_cov_jax(theta, x, y, inv_cov, model_fn)
     return jnp.where(jnp.isfinite(lp), lp + ll, -jnp.inf)
 
 
@@ -177,6 +204,7 @@ def run_mcmc_pixels(
     prior_fn,
     n_warmup=500,
     n_samples=1000,
+    inv_cov_all=None,
 ):
     """
     Run NUTS MCMC for every pixel simultaneously on GPU using jax.vmap.
@@ -221,8 +249,14 @@ def run_mcmc_pixels(
     """
     theta_inits = jnp.asarray(theta_inits, dtype=jnp.float64)
     y_all       = jnp.asarray(y_all,       dtype=jnp.float64)
-    err_all     = jnp.asarray(err_all,     dtype=jnp.float64)
     x           = jnp.asarray(x,           dtype=jnp.float64)
+
+    use_full_cov = inv_cov_all is not None
+    if use_full_cov:
+        inv_cov_all = jnp.asarray(inv_cov_all, dtype=jnp.float64)
+        err_all = jnp.ones((y_all.shape[0], x.shape[0]))  # placeholder, not used
+    else:
+        err_all = jnp.asarray(err_all, dtype=jnp.float64)
 
     n_pixels = theta_inits.shape[0]
 
@@ -231,14 +265,22 @@ def run_mcmc_pixels(
     # ------------------------------------------------------------------
     key, warmup_key = jax.random.split(key)
 
-    ref_log_post = partial(
-        log_posterior_jax,
-        x=x, y=y_all[0], err=err_all[0],
-        model_fn=model_fn, prior_fn=prior_fn,
-    )
+    if use_full_cov:
+        ref_log_post = partial(
+            log_posterior_full_cov_jax,
+            x=x, y=y_all[0], inv_cov=inv_cov_all[0],
+            model_fn=model_fn, prior_fn=prior_fn,
+        )
+    else:
+        ref_log_post = partial(
+            log_posterior_jax,
+            x=x, y=y_all[0], err=err_all[0],
+            model_fn=model_fn, prior_fn=prior_fn,
+        )
+
     warmup = blackjax.window_adaptation(blackjax.nuts, ref_log_post)
     (_, adapted_params), _ = warmup.run(
-        warmup_key, theta_inits[0], num_steps=n_warmup
+        warmup_key, theta_inits[0], n_warmup
     )
     step_size = adapted_params["step_size"]
     inv_mass  = adapted_params["inverse_mass_matrix"]
@@ -246,28 +288,48 @@ def run_mcmc_pixels(
     # ------------------------------------------------------------------
     # Phase 2: vmapped NUTS sampling across all pixels
     # ------------------------------------------------------------------
-    def sample_one_pixel(rng_key, theta_init, y, err):
-        """NUTS chain for a single pixel — called inside jax.vmap."""
-        def log_post(theta):
-            return log_posterior_jax(theta, x, y, err, model_fn, prior_fn)
+    if use_full_cov:
+        def sample_one_pixel(rng_key, theta_init, y, inv_cov):
+            def log_post(theta):
+                return log_posterior_full_cov_jax(theta, x, y, inv_cov, model_fn, prior_fn)
 
-        nuts  = blackjax.nuts(log_post, step_size=step_size, inverse_mass_matrix=inv_mass)
-        state = nuts.init(theta_init)
+            nuts  = blackjax.nuts(log_post, step_size=step_size, inverse_mass_matrix=inv_mass)
+            state = nuts.init(theta_init)
 
-        def one_step(state, sample_key):
-            state, _ = nuts.step(sample_key, state)
-            return state, state.position
+            def one_step(state, sample_key):
+                state, _ = nuts.step(sample_key, state)
+                return state, state.position
 
-        sample_keys       = jax.random.split(rng_key, n_samples)
-        _, samples        = jax.lax.scan(one_step, state, sample_keys)
-        return samples  # (n_samples, n_params)
+            sample_keys = jax.random.split(rng_key, n_samples)
+            _, samples  = jax.lax.scan(one_step, state, sample_keys)
+            return samples
 
-    pixel_keys  = jax.random.split(key, n_pixels)
-    all_samples = jax.vmap(sample_one_pixel)(pixel_keys, theta_inits, y_all, err_all)
+        pixel_keys  = jax.random.split(key, n_pixels)
+        all_samples = jax.vmap(sample_one_pixel)(
+            pixel_keys, theta_inits, y_all, inv_cov_all
+        )
+    else:
+        def sample_one_pixel(rng_key, theta_init, y, err):
+            def log_post(theta):
+                return log_posterior_jax(theta, x, y, err, model_fn, prior_fn)
+
+            nuts  = blackjax.nuts(log_post, step_size=step_size, inverse_mass_matrix=inv_mass)
+            state = nuts.init(theta_init)
+
+            def one_step(state, sample_key):
+                state, _ = nuts.step(sample_key, state)
+                return state, state.position
+
+            sample_keys = jax.random.split(rng_key, n_samples)
+            _, samples  = jax.lax.scan(one_step, state, sample_keys)
+            return samples
+
+        pixel_keys  = jax.random.split(key, n_pixels)
+        all_samples = jax.vmap(sample_one_pixel)(pixel_keys, theta_inits, y_all, err_all)
+
     # all_samples: (n_pixels, n_samples, n_params)
-
-    params     = jnp.median(all_samples, axis=1)   # (n_pixels, n_params)
-    std_params = jnp.std(all_samples, axis=1)       # (n_pixels, n_params)
+    params     = jnp.median(all_samples, axis=1)
+    std_params = jnp.std(all_samples, axis=1)
     return params, std_params, all_samples
 
 

@@ -81,4 +81,47 @@ def cornerplot(chain, n_discard, parameters=None, save=False, extension='', trut
                    
     if save: fig.savefig(f"corner_plot{extension}.png")
     return fig
- 
+
+
+def cornerplot_gpu(chains, pixel=0, parameters=None, save=False, extension='',
+                   truths=None, fig=None, **kwargs):
+    """
+    Corner plot for a single pixel from a GPU (BlackJAX NUTS) chain.
+
+    The GPU path produces chains of shape (n_pixels, n_samples, n_params),
+    whereas the CPU emcee path produces (n_walkers, n_runs, n_params).
+    This function selects one pixel and passes its samples directly to corner.
+
+    Parameters
+    ----------
+    chains : array-like, shape (n_pixels, n_samples, n_params)
+        Full MCMC chains returned by FitterGPU.fit_parameters(return_chains=True).
+    pixel : int
+        Index into the pixel axis to plot.
+    parameters : list of str, optional
+        Parameter names for axis labels.
+    save : bool
+        If True, save as f'corner_plot_gpu{extension}.png'.
+    extension : str
+    truths : array-like, optional
+        True parameter values to overlay.
+    fig : matplotlib.figure.Figure, optional
+        Existing figure to plot into.
+    **kwargs
+        Forwarded to corner.corner().
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+    """
+    samples = np.asarray(chains[pixel])   # (n_samples, n_params)
+
+    fig = corner(samples, labels=parameters, quantiles=[0.16, 0.5, 0.84],
+                 show_titles=True, labels_kwargs={"fontsize": 14},
+                 title_kwargs={"fontsize": 12}, title_fmt='.4f', truths=truths,
+                 truths_kwargs={"linestyle": '--'},
+                 truth_color='dimgray', plot_datapoints=False, fill_contours=True,
+                 levels=(0.68, 0.95), fig=fig, **kwargs)
+
+    if save: fig.savefig(f"corner_plot_gpu{extension}.png")
+    return fig
