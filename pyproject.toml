@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "B-SeCRET"
+version = "0.1.0"
+description = "Bayesian pixel-based parametric component separation for CMB maps"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Elena de la Hoz", email = "delahoz@berkeley.edu" },
+]
+dependencies = [
+    "numpy",
+    "matplotlib",
+    "emcee",
+    "scipy",
+    "corner",
+    "healpy",
+    "astropy",
+    "tqdm",
+    "pandas",
+    "pysm3",
+]
+
+[project.urls]
+Homepage = "https://github.com/edelahoz/BSeCRET"
+Repository = "https://github.com/edelahoz/BSeCRET"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+BSeCRET = [
+    "fastcc/*.fits",
+    "fastcc/*.pro",
+    "fastcc/*.sav",
+    "fastcc/ricardo_cc/*.fits",
+]
