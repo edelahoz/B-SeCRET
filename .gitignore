@@ -1,4 +1,7 @@
 *.ipynb_checkpoints/
-*__pycache__/
+__pycache__/
 .vscode/
 *.egg-info/
+build/
+dist/
+.DS_Store
