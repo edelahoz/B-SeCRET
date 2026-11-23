@@ -47,9 +47,9 @@ Input maps and uncertainties should be documented with their frequency ordering,
 
 ## Citation
 
-If you use B-SeCRET in research, please cite the software repository and the publication describing the method, when available:
+If you use B-SeCRET in research, please cite the method publication:
 
-> de la Hoz, E. (2026), *B-SeCRET: Bayesian Separation of Components and Residuals Estimate Tool*, GitHub repository, https://github.com/edelahoz/BSeCRET.
+> de la Hoz, E., Vielva, P., Barreiro, R. B., and Martínez-González, E. (2020), “On the detection of CMB B-modes from ground at low frequency,” *Journal of Cosmology and Astroparticle Physics*, 2020(6), 006. DOI: [10.1088/1475-7516/2020/06/006](https://doi.org/10.1088/1475-7516/2020/06/006).
 
 The repository also contains `CITATION.cff` for machine-readable citation metadata.
 
