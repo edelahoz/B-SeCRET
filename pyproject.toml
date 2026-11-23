@@ -38,8 +38,5 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 BSeCRET = [
-    "fastcc/*.fits",
-    "fastcc/*.pro",
-    "fastcc/*.sav",
     "fastcc/ricardo_cc/*.fits",
 ]

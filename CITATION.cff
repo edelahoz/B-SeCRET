@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+title: "B-SeCRET: Bayesian Separation of Components and Residuals Estimate Tool"
+message: "If you use B-SeCRET, please cite this software and the method publication when available."
+type: software
+authors:
+  - family-names: de la Hoz
+    given-names: Elena
+    email: delahoz@berkeley.edu
+repository-code: "https://github.com/edelahoz/BSeCRET"
+license: "GPL-3.0-only"
+version: "0.1.0"
+preferred-citation:
+  type: article
+  title: "On the detection of CMB B-modes from ground at low frequency"
+  authors:
+    - family-names: de la Hoz
+      given-names: Elena
+    - family-names: Vielva
+      given-names: Patricio
+    - family-names: Barreiro
+      given-names: Rita Belén
+    - family-names: Martínez-González
+      given-names: Enrique
+  journal: "Journal of Cosmology and Astroparticle Physics"
+  year: 2020
+  volume: "2020"
+  issue: 6
+  pages: "006"
+  doi: "10.1088/1475-7516/2020/06/006"
+  url: "https://arxiv.org/abs/2002.12206"

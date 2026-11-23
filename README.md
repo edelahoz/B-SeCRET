@@ -1,24 +1,62 @@
 # B-SeCRET
 
-B-SeCRET (Bayesian-Separation of Components and Residuals
-Estimate Tool) is a pixel-based component separation technique developed within the context of Cosmic Microwave Background (CMB) research. Its primary purpose is to disentangle the CMB signal from contaminating foreground emissions and systematic effects, enabling the extraction of crucial cosmological information.
+B-SeCRET (Bayesian Separation of Components and Residuals Estimate Tool) is a Python package for pixel-based, parametric component separation of cosmic microwave background (CMB) maps.
 
-In addition, B-SeCRET's parametric approach offers further insights into the nature of foreground emissions. By leveraging its ability to model and estimate spectral energy distributions (SEDs) of the foreground components, B-SeCRET provides a means to gain a deeper understanding of their physical properties.
+It fits parametric spectral energy distribution (SED) models to multi-frequency maps using Bayesian priors and MCMC sampling. The package also contains utilities for map I/O, unit and bandpass corrections, generalized least-squares weights, and selected instrumental systematic models.
 
 ## Installation
 
-You can install the module directly from the repository using pip. First, clone the repository. Then, install the module using pip:
+Clone the repository and install it with pip:
 
 ```bash
-pip install .
+git clone https://github.com/edelahoz/BSeCRET.git
+cd BSeCRET
+python -m pip install .
 ```
 
-This will install the verification module along with its dependencies.
-
-Alternatively, you can install the module in editable mode for development purposes:
+For development:
 
 ```bash
-pip install -e .
+python -m pip install --editable .
 ```
 
 
+## Repository layout
+
+- `src/BSeCRET/`: package source code.
+- `examples/`: exploratory Jupyter notebooks and the small reference inputs used by them.
+
+
+## Main public objects
+
+The top-level package exposes:
+
+```python
+from BSeCRET import Fitter, Model, Prior
+```
+
+Useful modules include:
+
+- `BSeCRET.parametric_models`: CMB, power-law, modified-blackbody, and related SED models.
+- `BSeCRET.band_corrections`: unit and bandpass corrections.
+- `BSeCRET.systematic_models`: selected calibration and colour-correction models.
+- `BSeCRET.IO`: HEALPix map input/output helpers.
+- `BSeCRET.plot`: chain and posterior plotting helpers.
+
+Input maps and uncertainties should be documented with their frequency ordering, units, polarization convention, HEALPix ordering, and array shapes. Those conventions are currently illustrated in the notebooks.
+
+## Citation
+
+If you use B-SeCRET in research, please cite the software repository and the publication describing the method, when available:
+
+> de la Hoz, E. (2026), *B-SeCRET: Bayesian Separation of Components and Residuals Estimate Tool*, GitHub repository, https://github.com/edelahoz/BSeCRET.
+
+The repository also contains `CITATION.cff` for machine-readable citation metadata.
+
+The bundled `fastcc` code is adapted from Mike Peel's `fastcc` repository. If you use its colour-correction functionality, please also cite Peel et al. (2022), DOI: [10.3847/2515-5172/aca6eb](https://doi.org/10.3847/2515-5172/aca6eb), and see `THIRD_PARTY_NOTICES.md`.
+
+## License
+
+B-SeCRET is released under the GNU General Public License version 3. See [`LICENSE`](LICENSE).
+
+The bundled calibration files and adapted `fastcc` source are identified in `THIRD_PARTY_NOTICES.md`; their provenance and citations should be preserved when redistributing the repository.
