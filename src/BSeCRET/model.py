@@ -1,21 +1,49 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-B-SeCRET model and prior class.
-
-@author: elenadelahoz
-"""
-
 import inspect
 import numpy as np
 from functools import partial
 
 
 class Model:
+    """Describe a parametric emission model and its free parameters.
+
+    Parameters
+    ----------
+    d_comp : dict
+        Mapping from component names (for example ``"cmb"`` or ``"dust"``)
+        to callables implementing those components.
+    sp : iterable of str, optional
+        Stokes parameters used by the component models.  If omitted, one
+        amplitude-like parameter is generated per component.
+    d_sys : dict, optional
+        Systematic-model definitions.  The current implementation reserves
+        this interface but does not yet support systematics during model
+        construction.
+    subsets : dict, optional
+        Mapping from subset names to the parameter names sampled in each
+        subset.
+    fixed_pars : dict, optional
+        Fixed keyword arguments passed to each component model.
+    **kwargs
+        Additional keyword arguments passed to the generated model.
+
+    Attributes
+    ----------
+    components : list
+        Component names in insertion order.
+    comp_models : dict
+        Component-name to callable mapping.
+    parameters : dict
+        Parameter names grouped by component.
+    idx_par : dict
+        Integer indices selecting each component's parameters from a full
+        parameter vector.
+    parnames : list
+        Full ordered list of parameter names.
+    """
     
     def __init__(self, d_comp, sp=None, d_sys=None, subsets=None, 
                  fixed_pars=None, **kwargs):
-        
+        """Initialize a model description from component callables."""
         
         assert isinstance(d_comp, dict), """d_comp must be a dictionary with 
         the name of the component as key and the function as value"""
@@ -66,10 +94,12 @@ class Model:
         
     @property
     def subsets(self):
+        """Return the configured parameter subsets, if any."""
         return self._subsets
 
     @subsets.setter
     def subsets(self, d_subpar):
+        """Validate and store a mapping of subset names to parameters."""
         if d_subpar is None:
             self._subsets = None
         else:
@@ -84,6 +114,7 @@ class Model:
     
     @staticmethod
     def _cond(par: inspect.Parameter) -> bool:
+        """Return whether an inspected argument is a required parameter."""
         if par.default != inspect._empty:
             return False
         elif par.name in ["args", "kwargs"]:
@@ -92,6 +123,19 @@ class Model:
             return True
         
     def get_fit_par(self, subset=None):
+        """Return a boolean mask identifying parameters fitted in a subset.
+
+        Parameters
+        ----------
+        subset : str, optional
+            Name of the configured subset.  Required when subsets were
+            supplied to the model.
+
+        Returns
+        -------
+        numpy.ndarray
+            Boolean mask over :attr:`parnames`.
+        """
         if self.subsets is None:
             return np.ones(len(self.parnames))
         else:
@@ -100,34 +144,34 @@ class Model:
         
     
     def generate_model(self, subset=None, fit_clusters=False, **kwargs):
-        """
-        Return a function model that requires only freqs, theta_fit and ,
-        optionally cond_theta.
+        """Create a callable that evaluates the configured emission model.
 
         Parameters
         ----------
-        subset : TYPE, optional
-            DESCRIPTION. The default is None.
-        fit_clusters : TYPE, optional
-            DESCRIPTION. The default is False.
-        **kwargs : TYPE
-            DESCRIPTION.
+        subset : str, optional
+            Subset of parameters to fit when ``self.subsets`` is configured.
+        fit_clusters : bool, default=False
+            Whether parameters and emissions should be broadcast over pixel
+            clusters.
+        **kwargs
+            Additional fixed arguments passed to the generated callable.
+
+        Returns
+        -------
+        callable
+            Function accepting ``freqs`` and a parameter vector, plus the
+            optional ``cond_theta`` and fitting arguments used by B-SeCRET.
 
         Raises
         ------
         ValueError
-            DESCRIPTION.
-
-        Returns
-        -------
-        model : TYPE
-            DESCRIPTION.
-
+            If subsets are configured but no subset name is provided.
         """
                         
         def _model(freqs, theta_fit, cond_theta=None, fit_par=None, 
                    fixed_pars=None, comp_models=None, sys_models=None, 
                    idx_par=None, fit_clusters=False, sp=None, **kwargs):
+            """Evaluate component models and sum their emission."""
             
             if fixed_pars is None: fixed_pars = {}
             if sp is None: sp = 'I'
@@ -184,7 +228,27 @@ class Model:
 
     
 class Prior:
+    """Build log-prior functions for named model parameters.
+
+    Parameters
+    ----------
+    prior_list : iterable of tuple
+        Entries of the form ``(parameter_name, prior, *prior_args)``.  The
+        prior may be a callable or the name of a built-in ``log_*`` method.
+    parnames : sequence of str
+        Ordered model parameter names used to resolve prior indices.
+    **kwargs
+        Reserved for compatibility with caller code.
+
+    Attributes
+    ----------
+    priors : list
+        Tuples containing parameter indices, prior callables, and their
+        positional arguments.
+    """
+
     def __init__(self, prior_list, parnames, **kwargs):
+        """Resolve prior specifications against the model parameter names."""
         self.priors = []
         
         for prior in prior_list:
@@ -200,9 +264,24 @@ class Prior:
             self.priors.append((idx_prior, prior_func, *p_args))
     
     def generate_prior(self, fit_clusters=False, fit_par=None):
-        
+        """Create a callable that evaluates the total log prior.
+
+        Parameters
+        ----------
+        fit_clusters : bool, default=False
+            Whether fitted parameters are expanded over cluster pixels.
+        fit_par : array-like of bool, optional
+            Mask identifying fitted parameters when conditional parameters
+            are supplied.
+
+        Returns
+        -------
+        callable
+            Function accepting ``theta`` and optional ``cond_theta``.
+        """
 
         def prior_model(theta, cond_theta=None):
+            """Evaluate all configured priors and sum their contributions."""
             
             if cond_theta is not None:
                 theta_fit = iter(theta)

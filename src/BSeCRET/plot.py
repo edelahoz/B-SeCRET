@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-@author: elenadelahoz
-"""
-
-
 from corner import corner
 import matplotlib.pyplot as plt
 
@@ -13,6 +6,32 @@ import numpy as np
 
 def plot_chain(chain, theta, n_discard=None, parnames=None, start=0,
                save=False, extension='', title=""):
+    """Plot MCMC walker traces and fitted parameter values.
+
+    Parameters
+    ----------
+    chain : numpy.ndarray
+        Walker chain with shape ``(n_walkers, n_steps, n_parameters)``.
+    theta : array-like
+        Parameter values shown as horizontal reference lines.
+    n_discard : int, optional
+        Burn-in step to mark on the plots.
+    parnames : sequence of str, optional
+        Labels for the parameter axes.
+    start : int, default=0
+        First chain step to display.
+    save : bool, default=False
+        Save the figure as ``walkers_path{extension}.png``.
+    extension : str, default=''
+        Filename suffix used when saving.
+    title : str, default=''
+        Figure title.
+
+    Returns
+    -------
+    tuple
+        Matplotlib figure and axes objects.
+    """
     
     n_walkers, n_runs, ndim = chain.shape
 
@@ -64,6 +83,32 @@ def plot_chain(chain, theta, n_discard=None, parnames=None, start=0,
 
 def cornerplot(chain, n_discard, parameters=None, save=False, extension='', truths=None,
                fig=None, **kwargs):
+    """Create a corner plot after burn-in and walker outlier rejection.
+
+    Parameters
+    ----------
+    chain : numpy.ndarray
+        Walker chain with shape ``(n_walkers, n_steps, n_parameters)``.
+    n_discard : int
+        Number of initial steps to omit.
+    parameters : sequence of str, optional
+        Parameter labels.
+    save : bool, default=False
+        Save the figure as ``corner_plot{extension}.png``.
+    extension : str, default=''
+        Filename suffix used when saving.
+    truths : array-like, optional
+        Reference values to show on the plot.
+    fig : matplotlib.figure.Figure, optional
+        Existing figure passed to ``corner.corner``.
+    **kwargs
+        Additional keyword arguments passed to ``corner.corner``.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The generated corner plot.
+    """
 
     ndim = chain.shape[-1]
     mean_walkers = np.mean(chain[:, n_discard:], axis=1)

@@ -22,12 +22,16 @@ dependencies = [
     "astropy",
     "tqdm",
     "pandas",
-    "pysm3",
 ]
 
 [project.urls]
 Homepage = "https://github.com/edelahoz/BSeCRET"
 Repository = "https://github.com/edelahoz/BSeCRET"
+
+[project.optional-dependencies]
+examples = [
+    "pysm3",
+]
 
 [tool.setuptools]
 package-dir = {"" = "src"}

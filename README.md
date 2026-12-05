@@ -20,11 +20,19 @@ For development:
 python -m pip install --editable .
 ```
 
+The simulation and posterior notebooks use PySM3 to generate example sky
+maps. Install the optional example dependency if you want to run those cells:
+
+```bash
+python -m pip install ".[examples]"
+```
+
 
 ## Repository layout
 
 - `src/BSeCRET/`: package source code.
 - `examples/`: exploratory Jupyter notebooks and the small reference inputs used by them.
+- `docs/API.md`: overview of the public functions, classes, and data conventions.
 
 
 ## Main public objects

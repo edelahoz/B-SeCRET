@@ -1,10 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-@author: elenadelahoz
-"""
-
-
 import numpy as np
 import astropy.units as unit
 import scipy.constants as cte
@@ -16,28 +9,25 @@ import scipy.constants as cte
 
 def get_powlaw(nu, a, beta, nu_ref=None, uds_conv=1., 
                *args, **kwargs):
-    """
-    Function that calculates the sky emission as a powerlaw.
+    """Evaluate a power-law sky-emission model.
 
     Parameters
     ----------
-    nu : nd-array
-        Frequency at which the model is evaluated.
-    a : nd-array
-        Amplitude of the sky at nu_ref.
-    beta : nd-array
-        Exponent of the power law.
-    nu_ref : Float
-        Frequency at which the a is given.
-
-    uds_conv : nd-array, optional
-        Unit conversion factor. If uds_conv is None, then the units are not 
-        changed. The default is None.
+    nu : array-like
+        Frequency in GHz at which the model is evaluated.
+    a : array-like
+        Amplitude at ``nu_ref``.
+    beta : array-like
+        Power-law spectral index.
+    nu_ref : float
+        Reference frequency in GHz.
+    uds_conv : array-like, default=1.
+        Multiplicative unit-conversion factor.
 
     Returns
     -------
     nd-array
-        Sky emission modeled as: a * ((nu / nu_ref) ** beta).
+        Sky emission ``a * (nu / nu_ref)**beta * uds_conv``.
 
     """     
     
@@ -46,36 +36,29 @@ def get_powlaw(nu, a, beta, nu_ref=None, uds_conv=1.,
    
 def get_powlawcurv(nu, a, beta, curv, nu_ref=None, nu_c=None, 
                    uds_conv=1., *args, **kwargs):
-    """
-    Function that calculates the sky emission as a powerlaw with a running 
-    parameter.
+    """Evaluate a power law with logarithmically varying spectral index.
 
     Parameters
     ----------
-    nu : nd-array
-        Frequency at which the model is evaluated.
-    a : nd-array
-        Amplitude of the sky at nu_ref.
-    beta : nd-array
-        Exponent of the power law.
-    c : nd-array
-        Curvature parameter.
+    nu : array-like
+        Frequency in GHz at which the model is evaluated.
+    a : array-like
+        Amplitude at ``nu_ref``.
+    beta : array-like
+        Spectral index at the curvature reference frequency.
+    curv : array-like
+        Spectral-curvature coefficient.
     nu_ref : float
-        Frequency at which the a is given.
+        Reference frequency in GHz for the amplitude.
     nu_c : float, optional
-        Frequency at which curv is calculated. If the parameter is None then 
-        nu_c = nu_ref. The default is None.
-    share_pol : boolean, optional
-        If True, it takes into account that Q and U values are provided in the 
-        a. The default is False.
-    uds_conv : nd-array, optional
-        Unit conversion factor. If uds_conv is None, then the units are not 
-        changed. The default is None.
+        Frequency in GHz used in the curvature term. Defaults to ``nu_ref``.
+    uds_conv : array-like, default=1.
+        Multiplicative unit-conversion factor.
 
     Returns
     -------
     nd-array
-        Sky emission modeled as: a * (nu / nu_ref) ** (beta + curv * np.log(nu / nu_c))
+        Sky emission ``a * (nu / nu_ref)**(beta + curv*log(nu/nu_c))``.
 
     """     
     
@@ -85,28 +68,25 @@ def get_powlawcurv(nu, a, beta, curv, nu_ref=None, nu_c=None,
 
 
 def get_ame_IAC(nu, a, nu_peak, sigma, uds_conv=1., **kwargs):
-    """
-    Function that evaluates the spinning dust model from the IAC.
-    In flux log S = log A - 1/2 ((log(nu)-log(nu_peak))^2/sigma^2)).
-    Ta = c^2/(2*k*nu^2) S antenna temperature where S is signal in flux.
+    """Evaluate the IAC spinning-dust/AME spectrum.
     
     Parameters
     ----------
-    AmpMap : float/array
-        AmpMap is the amplitude at nu_ref in antenna temperature.
-    nu : array
-        DESCRIPTION.
+    nu : array-like
+        Frequency in GHz.
+    a : array-like
+        Amplitude in antenna temperature units.
+    nu_peak : float
+        Peak frequency in GHz.
     sigma : float
-        Model factor.
-    nuPeak : float
-        frequency at which the Spinning dust model has a peak.
-    nu_ref : float
-        nu_ref is the frequency at which AmpMap is given.
+        Log-frequency width of the spectrum.
+    uds_conv : array-like, default=1.
+        Multiplicative unit-conversion factor.
 
     Returns
     -------
-    Tant :float/array
-        AME emission in antenna units.
+        numpy.ndarray
+        AME emission in antenna-temperature units.
 
     """
     
@@ -122,28 +102,27 @@ def get_ame_IAC(nu, a, nu_peak, sigma, uds_conv=1., **kwargs):
 
 def get_ame_IAC_ref(nu, a, nu_peak, sigma,  nu_ref=None, 
                 uds_conv=1., **kwargs):
-    """
-    Function that evaluates the spinning dust model from the IAC.
-    In flux log S = log A - 1/2 ((log(nu)-log(nu_peak))^2/sigma^2)).
-    Ta = c^2/(2*k*nu^2) S antenna temperature where S is signal in flux.
+    """Evaluate the IAC AME spectrum normalized at a reference frequency.
     
     Parameters
     ----------
-    AmpMap : float/array
-        AmpMap is the amplitude at nu_ref in antenna temperature.
-    nu : array
-        DESCRIPTION.
+    nu : array-like
+        Frequency in GHz.
+    a : array-like
+        Amplitude in antenna temperature units at ``nu_ref``.
+    nu_peak : float
+        Peak frequency in GHz.
     sigma : float
-        Model factor.
-    nuPeak : float
-        frequency at which the Spinning dust model has a peak.
+        Log-frequency width of the spectrum.
     nu_ref : float
-        nu_ref is the frequency at which AmpMap is given.
+        Frequency in GHz at which ``a`` is defined.
+    uds_conv : array-like, default=1.
+        Multiplicative unit-conversion factor.
 
     Returns
     -------
-    Tant :float/array
-        AME emission in antenna units.
+        numpy.ndarray
+        AME emission in antenna-temperature units.
 
     """
     
@@ -161,23 +140,22 @@ def get_ame_IAC_ref(nu, a, nu_peak, sigma,  nu_ref=None,
   
   
 def get_cmb(nu, cmb, uds_conv=1., *args, **kwargs):
-    """
-    Function that calculates the sky emission as a constant.
+    """Evaluate a frequency-independent CMB component.
 
     Parameters
     ----------
-    cmb : nd-array
-        Amplitude of the sky at nu_ref.
-    nu : nd-array
-        Frequency at which the model is evaluated.
-    uds_conv : nd-array, optional
-        Unit conversion factor. If uds_conv is None, then the units are not 
-        changed. The default is None.
+    nu : array-like
+        Frequency array.  It determines the output shape but does not change
+        the intrinsic CMB amplitude.
+    cmb : array-like
+        CMB amplitude.
+    uds_conv : array-like, default=1.
+        Multiplicative unit-conversion factor.
 
     Returns
     -------
     nd-array
-        Sky emission modeled as: a 
+        Frequency-independent CMB emission multiplied by ``uds_conv``.
 
     """
     
@@ -187,35 +165,29 @@ def get_cmb(nu, cmb, uds_conv=1., *args, **kwargs):
 
 def get_mbb(nu, a, beta, T, nu_ref=None, uds_conv=1., 
             *args, **kwargs):
-    """
-    Function that calculates the sky emission as a modified black-body emission.
+    """Evaluate a modified-black-body (MBB) emission model.
 
     Parameters
     ----------
-    a : nd-array
-        Amplitude of the sky at nu_ref.
-    nu : nd-array
-        Frequency at which the model is evaluated.
-    beta : nd-array
-        Emissivity of the modified black-body.
-    T : nd-array
-        Temperature of the modified black-body.
+    nu : array-like
+        Frequency in GHz.
+    a : array-like
+        Amplitude at ``nu_ref``.
+    beta : array-like
+        Dust emissivity index.
+    T : array-like
+        Dust temperature in kelvin.
     nu_ref : float
-        Frequency at which the a is given.
-    share_pol : boolean, optional
-        If True, it takes into account that Q and U values are provided in the 
-        a. The default is False.
-    uds_conv : nd-array, optional
-        Unit conversion factor. If uds_conv is None, then the units are not 
-        changed. The default is None.
+        Reference frequency in GHz.
+    uds_conv : array-like, default=1.
+        Multiplicative unit-conversion factor.
 
     Returns
     -------
     nd-array
-        Sky emission modeled as: a * ((nu/nu_ref)**beta) * factor 
-        where factor is B(nu, T), the black-body function.
-        
-        If a division by zero occurs, the function returns -np.inf
+        MBB emission proportional to ``a * (nu/nu_ref)**beta`` times the
+        Planck-function ratio.  Invalid numerical evaluations return
+        ``-numpy.inf``.
 
     """   
     
@@ -230,17 +202,16 @@ def get_mbb(nu, a, beta, T, nu_ref=None, uds_conv=1.,
         
         
 def find_EM(a, nu, T_e):
-    """
-    Find EM from the freefree map at nu given T_e. 
+    """Infer emission measure from free-free antenna temperature.
     
     Parameters
     ----------
-    AmpMap : array
-        amplitude map in Antenna units.
+    a : array-like
+        Free-free antenna temperature.
     nu : float
-        frequency (GHz).
-    T_e : array
-        Electron temperature (K).
+        Frequency in GHz.
+    T_e : array-like
+        Electron temperature in kelvin.
 
     Returns
     -------
@@ -259,28 +230,28 @@ def find_EM(a, nu, T_e):
 
 def get_draine(nu, a, T_e, EM=True, nu_ref=None, uds_conv=1., 
                **kwargs):
-    """
-    Function that calculates free-free emission (antenna units)
+    """Evaluate the Draine free-free emission model.
 
     Parameters
     ----------
-    AmpMap : array
-        IF EM is True, AmpMap = EM. Otherwise, AmpMap is the freefree emission 
-        at nu_ref.
-    nu : float/array
-        Frequency at which the free-free emission is calculated (GHz).
-    T_e : array
-        Electron temperature (K).
-    nu_ref : float
-        If EM is False, nu_ref is the frequency at which AmpMap is given.
-    EM : boolean, optional
-        IF EM is True, AmpMap = EM. Otherwise, AmpMap is the freefree emission 
-        at nu_ref. The default is True.
+    nu : float or array-like
+        Frequency in GHz.
+    a : array-like
+        Emission measure when ``EM`` is true; otherwise, free-free amplitude
+        at ``nu_ref``.
+    T_e : array-like
+        Electron temperature in kelvin.
+    EM : bool, default=True
+        Interpret ``a`` as an emission measure when true.
+    nu_ref : float, optional
+        Reference frequency in GHz used when ``EM`` is false.
+    uds_conv : array-like, default=1.
+        Multiplicative unit-conversion factor.
 
     Returns
     -------
-    Fmap : array
-        Free-free emission in antenna units.
+        numpy.ndarray
+        Free-free emission in antenna-temperature units.
 
     """
     

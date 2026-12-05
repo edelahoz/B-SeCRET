@@ -1,9 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-@author: elenadelahoz
-"""
-
 import time
 import emcee
 import numpy as np
@@ -16,8 +10,29 @@ import multiprocessing as mp
 
 def log_likelihood(theta, iter_fixed_theta, x, y, err, model=None, 
                    fit_clusters=False, **kwargs):
-    """
-    Calculate likelihood distribution
+    """Evaluate the Gaussian log-likelihood of model predictions.
+
+    Parameters
+    ----------
+    theta : array-like
+        Fitted model parameters.
+    iter_fixed_theta : array-like or None
+        Parameters held fixed during this likelihood evaluation.
+    x, y : array-like
+        Independent-variable frequencies and observed signal.
+    err : array-like
+        Standard deviations for diagonal errors, or covariance matrices.
+    model : callable
+        Model callable evaluated as ``model(x, theta, cond_theta=...)``.
+    fit_clusters : bool, default=False
+        Enable the cluster-shaped likelihood path.
+    **kwargs
+        Additional arguments passed to ``model``.
+
+    Returns
+    -------
+    float
+        Log-likelihood value.
     """
     emission = model(x, theta, cond_theta=iter_fixed_theta, **kwargs)
 
@@ -67,8 +82,25 @@ def log_likelihood(theta, iter_fixed_theta, x, y, err, model=None,
 def log_posterior(theta, iter_fixed_theta,# fit_par,
                   x, y, err,
                   fit_clusters=False, prior=None, model=None, **kwargs):
-    """
-    Calculate posterior distribution
+    """Evaluate the log posterior as prior plus Gaussian log-likelihood.
+
+    A non-finite prior contribution immediately returns ``-numpy.inf``.
+
+    Parameters
+    ----------
+    theta, iter_fixed_theta, x, y, err : array-like
+        Inputs forwarded to the prior and likelihood functions.
+    fit_clusters : bool, default=False
+        Enable the cluster-shaped likelihood path.
+    prior, model : callable
+        Prior and emission-model callables.
+    **kwargs
+        Additional arguments forwarded to the likelihood and model.
+
+    Returns
+    -------
+    float
+        Log-posterior value.
     """ 
 
     # Prior
@@ -86,21 +118,55 @@ def log_posterior(theta, iter_fixed_theta,# fit_par,
 
 
 
-# =============================================================================
-# Run MCMC
-# =============================================================================
-
-
-
-
 def run_mcmc(idx, theta_fit, iter_fixed_theta,# fit_par, 
              x, y, err, n_discard=0, label=False, n_runs=None,
              time_mcmc=False, show_progress=False, n_walkers=None,
              emcee_par=False, n_cores=None, return_chains=False, **kwargs):
     
-    """
-    Function that draws sample from a posterior distribution calculated
-    as the product of a gaussian likelihood and input priors.
+    """Sample a model posterior with an ``emcee`` ensemble sampler.
+
+    The function initializes walkers around ``theta_fit``, runs burn-in and
+    production steps, removes walkers whose means are more than five standard
+    deviations from the ensemble mean, and summarizes the remaining samples.
+
+    Parameters
+    ----------
+    idx : int or array-like
+        Identifier of the signal or pixel being fitted.
+    theta_fit : array-like
+        Initial parameter vector.
+    iter_fixed_theta : array-like or None
+        Parameters held fixed during sampling.
+    x, y : array-like
+        Frequencies and observed signal.
+    err : array-like
+        Signal uncertainties or covariance matrices.
+    n_discard : int, default=0
+        Number of initial chain steps to discard.
+    label : bool, default=False
+        Include ``idx`` in the return value.
+    n_runs : int
+        Number of MCMC steps.
+    time_mcmc : bool, default=False
+        Print elapsed sampling time.
+    show_progress : bool, default=False
+        Show emcee's progress bar.
+    n_walkers : int
+        Number of ensemble walkers.
+    emcee_par : bool, default=False
+        Use a multiprocessing pool for sampling.
+    n_cores : int, optional
+        Number of worker processes in multiprocessing mode.
+    return_chains : bool, default=False
+        Include the sampler chain in the return value.
+    **kwargs
+        Arguments forwarded to :func:`log_posterior`.
+
+    Returns
+    -------
+    tuple
+        Median parameters and standard deviations, optionally preceded by
+        ``idx`` and followed by the sampler chain.
     """
 
     # Random initial walkers' position

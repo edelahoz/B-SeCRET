@@ -1,41 +1,29 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-@author: elenadelahoz
-"""
-
 import os
 import numpy as np
 import healpy as hp
 
 
-import warnings
-warnings.filterwarnings('ignore', '.*dtype of read_map().*', )
-
-
 def read_par_map(path, parname, extension='', niter=None, read_std=False):
-    """
-    Function that stores in a file parname_extension.fits the results 
-    from the MCMC fit.
+    """Read one fitted parameter map from a FITS file.
 
     Parameters
     ----------
-    path : TYPE
-        DESCRIPTION.
-    nside : TYPE
-        DESCRIPTION.
-    values : TYPE
-        DESCRIPTION.
-    stds : TYPE, optional
-        DESCRIPTION. The default is None.
-    parnames : TYPE, optional
-        DESCRIPTION. The default is None.
-    extension : TYPE, optional
-        DESCRIPTION. The default is ''.
+    path : str or path-like
+        Directory containing the map files.
+    parname : str
+        Parameter name used in the filename.
+    extension : str, default=''
+        Filename suffix inserted after ``parname``.
+    niter : int, optional
+        Iteration number appended as ``_niter<niter>``.
+    read_std : bool, default=False
+        Also read the corresponding ``std_`` map.
 
     Returns
     -------
-    None.
+    numpy.ndarray or tuple of numpy.ndarray
+        The parameter map, or ``(map, standard_deviation_map)`` when
+        ``read_std`` is true.
 
     """
     str_iter = f'_niter{niter}' if niter is not None else ''
@@ -46,28 +34,24 @@ def read_par_map(path, parname, extension='', niter=None, read_std=False):
 
 
 def read_maps(path, stds=True, parnames=None, extension=''):
-    """
-    Function that stores in a file parname_extension.fits the results 
-    from the MCMC fit.
+    """Read a collection of fitted parameter maps from FITS files.
 
     Parameters
     ----------
-    path : TYPE
-        DESCRIPTION.
-    nside : TYPE
-        DESCRIPTION.
-    values : TYPE
-        DESCRIPTION.
-    stds : TYPE, optional
-        DESCRIPTION. The default is None.
-    parnames : TYPE, optional
-        DESCRIPTION. The default is None.
-    extension : TYPE, optional
-        DESCRIPTION. The default is ''.
+    path : str or path-like
+        Directory containing the map files.
+    stds : bool, default=True
+        Also read the corresponding standard-deviation maps.
+    parnames : sequence of str
+        Parameter names used in the filenames.
+    extension : str, default=''
+        Filename suffix inserted after each parameter name.
 
     Returns
     -------
-    None.
+    numpy.ndarray or tuple of numpy.ndarray
+        Stacked parameter maps, optionally paired with stacked standard-
+        deviation maps.
 
     """
     par_maps = []
@@ -83,28 +67,37 @@ def read_maps(path, stds=True, parnames=None, extension=''):
 def write_out_maps(path, values, stds=None, parnames=None, extension='', 
                    indices=None, nside=None, clusters=None, niter=None,
                    mpi=False, rank=None, **kwargs):
-    """
-    Function that stores in a file parname_extension.fits the results 
-    from the MCMC fit.
+    """Write fitted parameter maps and optional uncertainties to FITS files.
 
     Parameters
     ----------
-    path : TYPE
-        DESCRIPTION.
-    nside : TYPE
-        DESCRIPTION.
-    values : TYPE
-        DESCRIPTION.
-    stds : TYPE, optional
-        DESCRIPTION. The default is None.
-    parnames : TYPE, optional
-        DESCRIPTION. The default is None.
-    extension : TYPE, optional
-        DESCRIPTION. The default is ''.
+    path : str or path-like
+        Output directory, created when it does not exist.
+    values : numpy.ndarray
+        Parameter values, with parameters along the first axis.
+    stds : numpy.ndarray, optional
+        Parameter standard deviations with the same leading dimension.
+    parnames : sequence of str
+        Names used for the output files.
+    extension : str, default=''
+        Filename suffix inserted after each parameter name.
+    indices : array-like, optional
+        Pixel indices where the supplied values should be placed.
+    nside : int, optional
+        HEALPix resolution used when constructing full-sky maps.
+    clusters : iterable, optional
+        Pixel clusters whose fitted values should be placed in full-sky maps.
+    niter : int, optional
+        Iteration number appended as ``_niter<niter>``.
+    mpi : bool, default=False
+        Whether only rank zero should write files.
+    rank : int, optional
+        MPI rank used with ``mpi``.
 
     Returns
     -------
-    None.
+    None
+        Files are written in ``path``; the function has no return value.
 
     """
     if not os.path.exists(path): os.makedirs(path)

@@ -1,17 +1,62 @@
 import sys
-import warnings
 import numpy as np
+from tqdm.contrib import tzip
 
 from .MCMC import run_mcmc
-from tqdm.contrib import tzip
+
 
 
 class Fitter:
+    """Class to prepare data before MCMC fitting.
+
+    Parameters
+    ----------
+    signal : numpy.ndarray
+        Observed signal, with frequency along the first axis and pixels or
+        samples along the last axis.
+    model_func : callable
+        Emission model used by the likelihood.
+    freqs : array-like
+        Frequencies corresponding to the signal.
+    initial_parameters : numpy.ndarray
+            Initial parameter values, typically one parameter vector per pixel.
+    sigma : array-like, optional
+        Diagonal noise standard deviations.  Use either ``sigma`` or
+        ``cov_mat``.
+    cov_mat : array-like, optional
+        Noise covariance matrices.  Use either ``cov_mat`` or ``sigma``.
+    prior_func : callable, optional
+        Log-prior callable used by the MCMC sampler.
+    indices : array-like, optional
+        Pixel indices to fit.  Defaults to all pixels implied by ``nside``.
+    nside : int, optional
+        HEALPix resolution used to construct default indices.
+    sp : str, default="I"
+        Stokes components represented by the signal.
+    **kwargs
+        Additional options retained and passed to the fitting routines.
+
+    Attributes
+    ----------
+    signal, freqs, sigma, cov_mat : object
+        Observations, frequencies, and their noise description.
+    model_func, prior_func : callable
+        Model and prior used for each MCMC fit.
+    initial_parameters, indices : numpy.ndarray
+        Starting parameters and selected pixel indices.
+    nside, sp, kwargs : object
+        HEALPix resolution, Stokes specification, and additional options.
+    """
     
-    def __init__(self, signal=None, model_func=None, freqs=None, sigma=None, 
-                 cov_mat=None, initial_parameters=None, prior_func=None, 
+    def __init__(self, signal, model_func, freqs, 
+                 initial_parameters, sigma=None, 
+                 cov_mat=None,  prior_func=None, 
                  indices=None, nside=None, sp="I", **kwargs):
-        
+        """Store data, model, prior, and sampling configuration.
+
+        Supply either ``sigma`` or ``cov_mat`` as the noise description.
+        ``indices`` defaults to every pixel implied by ``nside``.
+        """
 
         self.signal = signal
         self.freqs = freqs
@@ -32,10 +77,47 @@ class Fitter:
                        clusters=None, size=None, comm=None, 
                        time_mcmc=False, show_progress=False, show_global_progress=False, 
                        emcee_par=False, return_chains=False, **kwargs):
-        """
-        Function that performs pixel or cluster component separation analysis 
-        with B-SeCRET.
-    
+        """Fit model parameters independently for pixels or pixel clusters.
+
+        Parameters
+        ----------
+        n_runs : int
+            Number of MCMC steps for each signal.
+        n_discard : int, default=0
+            Number of initial MCMC steps to discard.
+        iter_fixed_theta : array-like, optional
+            Parameters fixed during each fit.
+        n_walkers : int
+            Number of even-valued ``emcee`` walkers.
+        n_cores : int, optional
+            Number of processes used when parallelizing over signals.
+        mpi : bool, default=False
+            Distribute inputs and gather results with MPI.
+        rank, size : int, optional
+            MPI rank and communicator size.
+        clusters : sequence of array-like, optional
+            Pixel groups to fit as cluster signals.
+        comm : MPI communicator, optional
+            Communicator used when ``mpi`` is true.
+        time_mcmc : bool, default=False
+            Print sampling time for each fit.
+        show_progress : bool, default=False
+            Show the progress bar for each MCMC run.
+        show_global_progress : bool, default=False
+            Show the outer fitting progress bar.
+        emcee_par : bool, default=False
+            Use a multiprocessing pool inside each MCMC run.
+        return_chains : bool, default=False
+            Return the MCMC chain for every fitted signal.
+        **kwargs
+            Additional options forwarded to :func:`BSeCRET.MCMC.run_mcmc`.
+
+        Returns
+        -------
+        tuple
+            ``(values, standard_deviations)`` or, when ``return_chains`` is
+            true, ``(values, standard_deviations, chains)``.  In MPI mode,
+            non-root ranks return ``None`` for gathered outputs.
         """
 
         assert n_runs is not None, "n_runs must be specified"
@@ -49,8 +131,7 @@ class Fitter:
         
         fit_clusters = clusters is not None 
         
-        
-        
+
         # Redistribute inputs for MCMC
         if mpi: 
             out = self._distribute_inputs_mpi(theta_fit, rank, size, 
@@ -67,9 +148,7 @@ class Fitter:
         iter_mcmc, signal, uncertainty, values, stds, theta_fit, iter_fixed_theta = out
         
         
-        #
-        # Run MCMC
-        #      
+        # Run MCMC  
         if return_chains: chains = []
         # multiprocessing
         if n_cores is not None and not emcee_par:
@@ -180,10 +259,7 @@ class Fitter:
                 values, stds = None, None
                 if return_chains: chains = None
             
-            
-        #
         # Return results
-        #
         if return_chains:
             
             return values, stds, chains
@@ -194,7 +270,11 @@ class Fitter:
 
     def calculate_chi2(self, theta, cond_theta=None, 
                        cluster_idx=None, **kwargs):
-        
+        """Calculate chi-squared values for supplied parameters.
+
+        Returns one value per selected pixel or cluster and supports diagonal
+        uncertainties as well as covariance matrices.
+        """
         out = self._distribute_inputs(theta, iter_fixed_theta=cond_theta)
         
         
@@ -228,7 +308,7 @@ class Fitter:
 
     def _distribute_inputs_mpi(self, theta_fit, rank, size, clusters=None, 
                                iter_fixed_theta=None, **kwargs):
-        
+        """Partition fitting inputs for one MPI rank."""
         if clusters is not None:
             # Prepare clusters 
             N_clus = len(clusters)
@@ -337,7 +417,7 @@ class Fitter:
     
     def _distribute_inputs(self, theta, clusters=None, iter_fixed_theta=None, 
                            **kwargs):
-        
+        """Prepare serial pixel or cluster inputs for the MCMC runner."""
         
         values = np.zeros((theta.shape[0], self.indices.size)) # Npar x Npix
         stds = np.zeros((theta.shape[0], self.indices.size)) # Npar x Npix

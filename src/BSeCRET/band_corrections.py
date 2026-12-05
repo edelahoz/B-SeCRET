@@ -1,18 +1,101 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-@author: elenadelahoz
-"""
-
-import sys
-import numpy as np
-import scipy.constants as cte
+import re
 from functools import wraps
-import pysm3.units as u
+
+import numpy as np
+from astropy import units as u
+
+
+# Use one CMB temperature consistently for all thermodynamic conversions.
+T_CMB = 2.72548 * u.K
+
+_PREFIXES = {
+    "": 1.0,
+    "n": 1e-9,
+    "u": 1e-6,
+    "m": 1e-3,
+    "k": 1e3,
+    "M": 1e6,
+    "G": 1e9,
+}
+_UNIT_PATTERN = re.compile(r"^(?P<prefix>[numkMG]?)(?P<kind>K_CMB|K_RJ|Jysr)$")
+
+
+def _frequency_quantity(nu):
+    """Return frequencies as an Astropy quantity in GHz."""
+    if isinstance(nu, u.Quantity):
+        return nu.to(u.GHz, equivalencies=u.spectral())
+    return np.asarray(nu) * u.GHz
+
+
+def _parse_unit(unit):
+    """Parse the legacy B-SeCRET unit strings used by ``convert_units``."""
+    if not isinstance(unit, str):
+        raise TypeError("unit must be a string such as 'uK_CMB' or 'MJysr'")
+
+    match = _UNIT_PATTERN.fullmatch(unit)
+    if match is None:
+        raise ValueError(
+            f"Unsupported unit {unit!r}; use a prefixed K_CMB, K_RJ, or Jysr "
+            f"unit (for example 'uK_CMB' or 'MJysr')."
+        )
+
+    return match.group("kind"), _PREFIXES[match.group("prefix")]
+
+
+def _to_jysr(value, kind, scale, nu):
+    """Convert a value from a parsed unit to Jy/sr."""
+    if kind == "Jysr":
+        return np.asarray(value) * scale
+
+    frequency = _frequency_quantity(nu)
+    quantity = np.asarray(value) * scale * u.K
+    if kind == "K_CMB":
+        equivalency = u.thermodynamic_temperature(frequency, T_CMB)
+    else:
+        equivalency = u.brightness_temperature(frequency)
+    return quantity.to_value(u.Jy / u.sr, equivalencies=equivalency)
+
+
+def _from_jysr(value, kind, scale, nu):
+    """Convert a Jy/sr value to a parsed target unit."""
+    if kind == "Jysr":
+        return np.asarray(value) / scale
+
+    frequency = _frequency_quantity(nu)
+    quantity = np.asarray(value) * u.Jy / u.sr
+    if kind == "K_CMB":
+        equivalency = u.thermodynamic_temperature(frequency, T_CMB)
+    else:
+        equivalency = u.brightness_temperature(frequency)
+    return quantity.to_value(u.K, equivalencies=equivalency) / scale
+
+
+def _trapezoid(y, x):
+    """Integrate along the frequency axis with NumPy's modern API."""
+    trapezoid = getattr(np, "trapezoid", None)
+    if trapezoid is None:
+        trapezoid = np.trapz
+    return trapezoid(y, x=x, axis=0)
+
+
+def _bandpass_average(values, weights, frequencies):
+    """Average frequency-dependent values over a bandpass."""
+    if frequencies.size == 1:
+        return np.asarray(values)[0]
+    return _trapezoid(values * weights, frequencies) / _trapezoid(
+        weights, frequencies
+    )
+
 
 def broadcast_unit_conv(f):
+    """Decorate a model so frequency and conversion arrays broadcast safely.
+
+    The wrapper also normalizes the two-parameter Stokes representation used
+    by the component models before calling ``f``.
+    """
     @wraps(f)
     def wrapper(nu, *pos_args, uds_conv=None, sp="I", **kwargs):
+        """Broadcast inputs and call the decorated model."""
         uds_conv = np.array([1]) if uds_conv is None else uds_conv
     
         try:
@@ -39,17 +122,29 @@ def broadcast_unit_conv(f):
 
 
 def include_bandpass_correction(d_bandpass):
+    """Decorate a model with numerical integration over instrument bands.
+
+    Parameters
+    ----------
+    d_bandpass : dict
+        Mapping from band identifiers to dictionaries containing ``freqs``
+        and ``weights`` arrays.
+    """
     def bandpass_correction(f):
+        """Return a band-integrating version of ``f``."""
         @wraps(f)
         def wrapper(bands, *pos_args, **kwargs):
-            integrated_signal = np.zeros((bands.size) + pos_args[0].shape)
+            """Evaluate ``f`` across each band and integrate its signal."""
+            integrated_signal = np.zeros((bands.size,) + pos_args[0].shape)
             
             for idx, band in enumerate(bands):
                 band_freqs = d_bandpass[band]["freqs"]
                 band_weights = d_bandpass[band]["weights"]
                 
-                integrated_signal[idx] = trapz(band_freqs, band_weights,
-                                               f(band_freqs, *pos_args, **kwargs))
+                signal = f(band_freqs, *pos_args, **kwargs)
+                integrated_signal[idx] = _trapezoid(
+                    band_weights * signal, band_freqs
+                )
 
             return integrated_signal
     
@@ -58,9 +153,21 @@ def include_bandpass_correction(d_bandpass):
 
 
 def include_bandpass_unit_correction(d_bandpass):
+    """Decorate a mixing-matrix model with bandpass unit conversion.
+
+    The thermodynamic-to-Rayleigh--Jeans normalization is calculated through
+    :func:`convert_units` and Astropy's unit equivalencies for each bandpass.
+
+    Parameters
+    ----------
+    d_bandpass : dict
+        Mapping from band identifiers to frequency and weight arrays.
+    """
     def bandpass_correction(f):
+        """Return a band-integrating and unit-converting wrapper."""
         @wraps(f)
         def wrapper(bands, *pos_args, sp="I", **kwargs):
+            """Evaluate a mixing matrix and convert each bandpass result."""
             if len(sp) == 2: 
                 pars = pos_args[0]
                 if pars[0].ndim == 0:
@@ -79,9 +186,8 @@ def include_bandpass_unit_correction(d_bandpass):
                 band_freqs = d_bandpass[band]["freqs"]
                 band_weights = d_bandpass[band]["weights"]
                 
-                bandpass = np.vstack([band_freqs, band_weights]).T
-                
                 # Broadcast
+                band_freqs_broad = band_freqs
                 try:
                     ndim = pos_args[0].ndim
                     if (ndim > 0) and (len(pos_args[0]) > 1): 
@@ -97,8 +203,14 @@ def include_bandpass_unit_correction(d_bandpass):
                         (integrated_signal.ndim - mixmat.ndim == 1)):
                         mixmat = np.repeat(mixmat[np.newaxis], band_freqs.size, axis=0)
                         
-                integrated_signal[idx] = np.trapz(band_weights[..., np.newaxis] * mixmat, 
-                                                  x=band_freqs, axis=0) / TCMB_conv(bandpass)
+                bandpass_factor = _bandpass_average(
+                    convert_units("K_CMB", "K_RJ", band_freqs),
+                    band_weights,
+                    band_freqs,
+                )
+                integrated_signal[idx] = _trapezoid(
+                    band_weights[..., np.newaxis] * mixmat, band_freqs
+                ) / bandpass_factor
      
             return integrated_signal 
     
@@ -112,238 +224,41 @@ def include_bandpass_unit_correction(d_bandpass):
 # =============================================================================
 
 def trapz(x, y):
-    return 0.5 * ((x[1:] - x[:-1]) * (y[1:] + y[:-1])).sum()
+    """Integrate sampled values along the first axis.
 
-
-def normalize_weights(freqs, weights):
-    """Normalize bandpass weights to support integration "in K_RJ"
-
-    Bandpasses are assumed to be in power units, i.e. Jy/sr
-    this function takes the input weights and multiplies them
-    by the conversion factor from RJ to Jy/sr, so that when
-    we do the integration with foregrounds defined in RJ units
-    using these weights, we first convert to power and do the
-    integration in power.
-    Then they are also all multiplied by the integrated conversion
-    factor from Jy/sr to RJ, so that the output of the integral
-    is transformed back to RJ.
-
-    Parameters
-    ----------
-    freqs : np.array
-        array of frequency in GHz, without units
-    weights : np.array
-        array of weights, without units, if None, a top-hat
-        bandpass (in power units) will be used
-
-    Returns
-    -------
-    normalized_weights : np.array
-        Normalized weights
+    ``trapz`` is retained as a compatibility wrapper for the existing
+    bandpass decorators; internally it uses NumPy's ``trapezoid`` when
+    available and falls back to ``trapz`` for older NumPy versions.
     """
-    if len(freqs) == 1:
-        return np.array([1.0])
-    else:
-        if weights is None:
-            weights = np.ones(len(freqs), dtype=np.float64)
-        weights = weights / np.trapz(weights, freqs)
-        weights = (weights * u.uK_RJ).to_value(
-            (u.Jy / u.sr), equivalencies=u.cmb_equivalencies(freqs * u.GHz)
-        )
-        return weights / np.trapz(weights, freqs)
-
-
+    return _trapezoid(y, x)
 
 # =============================================================================
 # Unit conversion
 # =============================================================================
 
-def TCMB_conv(nu):
-    """
-    Conversion from thermodynamic to antenna temperature
-    
-    nu: frequency, in GHz, *or* bandpass array with shape (N,2)
-    
-    """
-    # Physical constants
-    #h = 6.6e-27 # erg s
-    h = 6.62607015e-27 # erg s
-    #k = 1.4e-16 # erg K^-1
-    k = 1.380649e-16 # erg K^-1
-    #T_CMB = 2.73 # K
-    T_CMB = 2.72548
-    
-    if np.isscalar(nu):
-        x = h * nu * 1.0e9 / (k * T_CMB)
-        conv = x**2 * np.exp(x) / (np.exp(x) - 1.0)**2
-    else:
-        x = h * nu[:,0] * 1.0e9 / (k * T_CMB)
-        conv = x**2 * np.exp(x) / (np.exp(x) - 1.0)**2
-        conv = np.trapz(conv * nu[:,1], x=nu[:,0]) / np.trapz(nu[:,1], x=nu[:,0])
-    return conv
-
-
-def FloatOrArray(model):
-    """Decorator to modify models to allow computation across an array of
-    frequencies, and for a single float.
-
-    :param model: model function which we will decorate.
-    :type model: function
-    :return: wrapped function -- function
-
-    """
-    def decorator(nu, **kwargs):
-        """Evaluate if nu is a float."""
-        try:
-            nu_float = float(nu)
-            nu_float = np.array(nu)
-            return model(nu_float, **kwargs) 
-        except TypeError:
-            try:
-                """If not float, check if nu is one dimensional"""
-                nu_1darray = np.asarray(nu)
-                if not (nu_1darray.ndim == 1):
-                    print("Frequencies must be float or convertable to 1d array.")
-                    sys.exit(1)
-                    """If it is 1d array evaluate model function over all its elements."""
-                return np.array([model(x, **kwargs) for x in nu_1darray])
-            except ValueError:
-                """Fail if not convertable to 1d array"""
-                print("Frequencies must be either float or convertable to array.")
-                raise
-                sys.exit(1)
-    return decorator
-
 def convert_units(unit1, unit2, nu):
-    """Function to do unit conversions between Rayleigh-Jeans units, CMB
-    units, and flux units.
+    """Return the conversion factor between legacy B-SeCRET unit strings.
 
-    :param unit1: unit from which we are converting.
-    :type unit1: str.
-    :param unit2: unit to which we are converting.
-    :type unit2: str.
-    :param nu: frequency at which to calculate unit conversion.
-    :type nu: float, np.ndarray.
-    :returns: unit conversion coefficient - float, numpy.ndarray.
+    Parameters
+    ----------
+    unit1, unit2 : str
+        Units such as ``"uK_CMB"``, ``"uK_RJ"``, or ``"MJysr"``.
+    nu : float, array-like, or astropy.units.Quantity
+        Frequency in GHz.  Quantities with another spectral unit are
+        converted to GHz by Astropy.
+
+    Returns
+    -------
+    numpy.ndarray
+        Multiplicative conversion factor from ``unit1`` to ``unit2``.
+
+    Notes
+    -----
+    The string interface is retained for compatibility with the existing
+    notebooks, but the calculations use Astropy unit equivalencies rather
+    than manually parsed metric prefixes and physical constants.
     """
-    if "K_CMB" in unit1:
-        #first deal with the unit conversion
-        if "Jysr" in unit2:
-            conversion_factor = K_CMB2Jysr(nu)
-        elif "K_RJ" in unit2:
-            conversion_factor = K_CMB2Jysr(nu) / K_RJ2Jysr(nu)
-        elif "K_CMB" in unit2:
-            conversion_factor = np.ones_like(nu)
-        else:
-            print("Incorrect format or unit.")
-
-    elif "K_RJ" in unit1:
-        if "Jysr" in unit2:
-            conversion_factor = K_RJ2Jysr(nu)
-        elif "K_CMB" in unit2:
-            conversion_factor = K_RJ2Jysr(nu) / K_CMB2Jysr(nu)
-        elif "K_RJ" in unit2:
-            conversion_factor = np.ones_like(nu)
-        else:
-            print("Incorrect format or unit.")
-
-    elif "Jysr" in unit1:
-        if "Jysr" in unit2:
-            conversion_factor = np.ones_like(nu)
-        elif "K_RJ" in unit2:
-            conversion_factor = 1. / K_RJ2Jysr(nu)
-        elif "K_CMB" in unit2:
-            conversion_factor = 1. / K_CMB2Jysr(nu)
-        else:
-            print("Incorrect format or unit.")
-
-    # Now deal with the magnitude
-    if "n" in unit1[0]:
-        prefac = 1.e-9
-    elif "u" in unit1[0]:
-        prefac = 1.e-6
-    elif "m" in unit1[0]:
-        prefac = 1.e-3
-    elif "k" in unit1[0]:
-        prefac = 1.e3
-    elif "M" in unit1[0]:
-        prefac = 1.e6
-    elif "G" in unit1[0]:
-        prefac = 1.e9
-    elif "K" in unit1[0]:
-        prefac = 1.
-    elif "J" in unit1[0]:
-        prefac = 1.
-    else:
-        print("Invalid format for unit1 in convert_units")
-        sys.exit(1)
-
-    if "n" in unit2[0]:
-        postfac = 1.e9
-    elif "u" in unit2[0]:
-        postfac = 1.e6
-    elif "m" in unit2[0]:
-        postfac = 1.e3
-    elif "k" in unit2[0]:
-        postfac = 1.e-3
-    elif "M" in unit2[0]:
-        postfac = 1.e-6
-    elif "G" in unit2[0]:
-        postfac = 1.e-9
-    elif "K" in unit2[0]:
-        postfac = 1.
-    elif "J" in unit2[0]:
-        postfac = 1.
-    else:
-        print("Invalid format for unit2 in convert_units")
-        sys.exit(1)
-
-    return np.array(conversion_factor * prefac * postfac)
-
-@FloatOrArray
-def K_CMB2Jysr(nu): 
-    """Kelvin_CMB to Janskies per steradian. Nu is in GHz.
-
-    :param nu: frequency in GHz at which to calculate unit conversion.
-    :type nu: float, numpy.ndarray
-    :return: unit conversion coefficient - float.
-    
-    """
-    return dB(nu, 2.7255) * 1.e26
-
-@FloatOrArray
-def K_RJ2Jysr(nu):
-    """Kelvin_RJ to Janskies per steradian. Nu is in GHz.
-
-    :param nu: frequency in GHz at which to calculate unit conversion.
-    :type nu: float, numpy.ndarray.                                                                                                                      
-    :return: unit conversion coefficient - float. 
-    
-    """
-    return  2. * (nu * 1.e9 / cte.c) ** 2 * cte.k * 1.e26
-
-def B(nu, T):
-    """Planck function. 
-
-    :param nu: frequency in GHz at which to evaluate planck function.
-    :type nu: float.
-    :param T: temperature of black body. 
-    :type T: float.
-    :return: float -- black body brightness.
-
-    """
-    x = cte.h * nu * 1.e9 / cte.k / T
-    return 2. * cte.h * (nu * 1.e9) ** 3 / cte.c ** 2 / np.expm1(x)
-
-def dB(nu, T):
-    """Differential planck function. 
-    
-    :param nu: frequency in GHz at which to evaluate differential planck function.
-    :type nu: float.
-    :param T: temperature of black body. 
-    :type T: float.
-    :return: float -- differential black body function. 
-
-    """
-    x = cte.h * nu * 1.e9 / cte.k / T
-    return B(nu, T) / T * x * np.exp(x) / np.expm1(x)
+    source_kind, source_scale = _parse_unit(unit1)
+    target_kind, target_scale = _parse_unit(unit2)
+    jysr = _to_jysr(1.0, source_kind, source_scale, nu)
+    return np.asarray(_from_jysr(jysr, target_kind, target_scale, nu))

@@ -1,21 +1,27 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-@author: elenadelahoz
-"""
-
 import numpy as np
 import healpy as hp
 
 def get_equivalent_pixels(pix, nside_in, nside_out, in_nest=False,
                           out_nest=False):
     """
-    Function to evaluate the pixel indices of the pixels at nside_out 
-    within the pixel pix at nside_in. The pixel indices returned can
-    be at either ring or nest scheme. The default scheme for the pix
-    index is ring.
+    Return pixels at one HEALPix resolution contained by another pixel.
+
+    Parameters
+    ----------
+    pix : int
+        Input pixel index.
+    nside_in, nside_out : int
+        Input and output HEALPix resolutions. They must be powers of two.
+    in_nest, out_nest : bool, optional
+        Whether the input and output indices use nested ordering.
+
+    Returns
+    -------
+    numpy.ndarray
+        Output pixel indices at ``nside_out``.
     """
     def get_pixel_tree(ind_pix,nside):
+        """Represent a nested pixel index as its hierarchical tree."""
         if nside == 1:
             return [ind_pix]
         if ind_pix == 0: 
@@ -32,6 +38,7 @@ def get_equivalent_pixels(pix, nside_in, nside_out, in_nest=False,
         return pixel_tree
     
     def get_pixel_indices(pixel_tree,nside):
+        """Expand a pixel tree into the corresponding output indices."""
         lowerlimit = np.sum([el_tree * nside ** 2 / 4 ** k for k, el_tree in enumerate(pixel_tree)])
         upperlimit = (pixel_tree[0] + 1) * nside ** 2
         upperlimit += -np.sum([(3 - el_tree) * nside ** 2 / 4 ** (k + 1) for k, el_tree in enumerate(pixel_tree[1:])])        
