@@ -47,9 +47,11 @@ def log_likelihood(theta, iter_fixed_theta, x, y, err, model=None,
                     raise NotImplementedError("Need to be debugged")
                     mask = ~np.all(np.isnan(emission), axis=(0,1))
                     out = -0.5 * (np.einsum("ijk,ijkl,ijl->", np.moveaxis(y-emission, -1, 0)[mask], np.array(err)[mask], np.moveaxis(y-emission, -1, 0)[mask]) + sum(mask) * np.log(2 * np.pi) + sum(np.log(1 / np.linalg.det(np.array(err)[mask]))))
-            except ValueError:
-                import pdb
-                pdb.set_trace()
+            except ValueError as exc:
+                raise ValueError(
+                    "Could not evaluate the clustered likelihood with the "
+                    "provided covariance matrices."
+                ) from exc
         else:
             if err.shape == y.shape:
                 if (y.shape[-1] == 1) and (y.ndim - emission.ndim  == 1):

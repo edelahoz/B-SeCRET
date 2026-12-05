@@ -364,9 +364,11 @@ def add_color_corr(freqs, theta, signal, path_cc=None, channels=None,
                 
                 try:
                     alpha = xr.apply_ufunc(func, signal)
-                except Exception:
-                    import pdb
-                    pdb.set_trace()
+                except Exception as exc:
+                    raise RuntimeError(
+                        "Could not estimate the local spectral index for "
+                        f"channel {channel!r}."
+                    ) from exc
                 cc[i] = fastcc_setup(channel, **d_fcc[channel])(alpha)
             else:
                 pass
