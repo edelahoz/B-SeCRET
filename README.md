@@ -9,8 +9,8 @@ It fits parametric spectral energy distribution (SED) models to multi-frequency 
 Clone the repository and install it with pip:
 
 ```bash
-git clone https://github.com/edelahoz/BSeCRET.git
-cd BSeCRET
+git clone https://github.com/edelahoz/B-SeCRET.git
+cd B-SeCRET
 python -m pip install .
 ```
 

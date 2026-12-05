@@ -6,7 +6,7 @@ authors:
   - family-names: de la Hoz
     given-names: Elena
     email: delahoz@berkeley.edu
-repository-code: "https://github.com/edelahoz/BSeCRET"
+repository-code: "https://github.com/edelahoz/B-SeCRET"
 license: "GPL-3.0-only"
 version: "0.1.0"
 preferred-citation:

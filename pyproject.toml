@@ -20,13 +20,14 @@ dependencies = [
     "corner",
     "healpy",
     "astropy",
+    "xarray",
     "tqdm",
     "pandas",
 ]
 
 [project.urls]
-Homepage = "https://github.com/edelahoz/BSeCRET"
-Repository = "https://github.com/edelahoz/BSeCRET"
+Homepage = "https://github.com/edelahoz/B-SeCRET"
+Repository = "https://github.com/edelahoz/B-SeCRET"
 
 [project.optional-dependencies]
 examples = [
